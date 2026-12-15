@@ -1,4 +1,5 @@
 const crypto=require('node:crypto')
+const {validatePreferences}=require('./public/preferences')
 const {Pool}=require('pg')
 if(!process.env.DATABASE_URL) throw Error('Set DATABASE_URL to the Supabase session pooler URI')
 const uri=new URL(process.env.DATABASE_URL)
@@ -69,6 +70,18 @@ module.exports=app=>{
  res.cookie('efir',id,{httpOnly:true,sameSite:'lax',secure:r.headers.origin.startsWith('https:'),maxAge:2592000000})
  }
  if(op==='logout'){await db.query('DELETE FROM efir.sessions WHERE id=$1',[sid(r)]);res.clearCookie('efir');return res.json({})}
+
+ if(op==='preferences'){
+  if(!u||u!==r.body.account)return res.status(401).json({error:'Sign in again to save settings.'})
+  const patch=validatePreferences(r.body.changes)
+  if(!patch)return bad('Invalid settings')
+  // Merge only the changed keys. Concurrent saves and unlocks share this row.
+  const updated=await db.query(`UPDATE efir.players SET data=jsonb_set(
+    data,'{preferences}',COALESCE(data->'preferences','{}'::jsonb) || $1::jsonb
+  ) WHERE u=$2`,[JSON.stringify(patch),u])
+  if(updated.rowCount!==1)return bad('Account unavailable')
+  return res.json({ok:true})
+ }
 
  if(!u&&op!=='reward')return res.json({})
  const result=await transaction(async query=>{

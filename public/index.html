@@ -369,7 +369,7 @@ body.eco *{animation:none!important;backdrop-filter:none!important}
 #nav #locker{color:#ffda24;font:bold 13px system-ui;min-width:42px}
 </style>
 <dialog id="club"><div id="clubView"></div><p id="clubMsg"></p></dialog>
-<script src="peerjs.min.js"></script><script src="efir-server.js"></script>
+<script src="duel.js"></script><script src="preferences.js"></script><script src="peerjs.min.js"></script><script src="efir-server.js"></script>
 <script>
 class Signals{
  constructor(){this.events=new Map()}
@@ -428,6 +428,9 @@ function makePeer(id){
 #room :is(input,select,button){display:block;width:100%;padding:9px;margin-top:5px;font:18px var(--head);text-transform:uppercase}
 #room input{background:#070910;border:1px solid #535970;color:white;letter-spacing:4px;text-align:center}
 #room :is(#host,#join){background:var(--gold);color:#10121b}
+#room .directOption{display:flex;gap:10px;align-items:center;letter-spacing:0;cursor:pointer;font:13px/1.35 system-ui}
+#room .directOption input{width:18px;height:18px;flex-shrink:0;accent-color:var(--gold);margin:0}
+#room .directOption b{color:white}
 #room hr{margin:15px 0;border:1px solid #33384b}
 #room p{margin:12px 0;line-height:1.4}
 #pin{font:42px var(--head);letter-spacing:5px;color:var(--gold)}
@@ -500,6 +503,7 @@ body.touch #roster{padding:2.4dvh 0}
 <div id="setup">
 <label>YOUR FIGHTER<select id="fighterChoice"></select></label>
 <label>HOST STAGE<select id="arenaChoice"></select></label>
+<label class="directOption" id="directOption" hidden><input id="directPlay" type="checkbox" autocomplete="off"><span><b>Direct play with friends</b> · Both players must enable this for a private room. May share your IP address with your opponent.</span></label>
 <div class="twins"><button id="host">CREATE ROOM</button><button id="quick">QUICK MATCH</button></div>
 <hr>
 <input aria-label="Room code" id="code" maxlength="8" autocomplete="off" placeholder="ROOM CODE">
@@ -581,6 +585,7 @@ body.touch #roster{padding:2.4dvh 0}
 <label>Controller rumble<input type="checkbox" data-opt="vibrate"></label>
 <label>Music<input type="checkbox" data-opt="music"></label>
 <label>Voices<input type="checkbox" data-opt="voices"></label>
+<small id="syncStatus" role="status" style="color:#f9d357"></small>
 </details>
   <label><input id="blood" type="checkbox" checked> Blood effects</label><div id="padGuide"></div><p id="moves">A/D move · W jump · S crouch · J light punch · K heavy punch · L high kick · S+L low kick · air+L jump kick · I block · U ultimate · R restart · Double-tap forward to dash or back to dodge · Tap block on contact to parry · LP → LP → Kick → Jump → LP → Kick</p>
 </div>
@@ -1069,6 +1074,7 @@ const FX={
   parts:[],decals:[],nums:[],shake:0,screen:null,max:650,
   clear(){this.bursts=[];this.parts=[];this.decals=[];this.nums=[];this.shake=0;this.screen=null},
   add(p){
+    if(net.predicting)return;
     if(opts.quality==='eco'&&(!Ults.active.length||this.parts.length>=32))return;
     if(this.parts.length>=(opts.quality==='auto'?300:this.max))this.parts.shift();
     this.parts.push(Object.assign({x:0,y:0,vx:0,vy:0,g:0,drag:0,rot:rand(0,TAU),vr:0,grow:0,size:6,life:.5,alpha:1,age:0},p));
@@ -1084,7 +1090,7 @@ const FX={
   decal(type,x,o={}){if(opts.quality==='eco')return;this.decals.push({type,x,y:rand(-4,10),r:30,seed:rand(0,9),life:4,...o});if(this.decals.length>60)this.decals.shift()},
   flash(rgb,a,speed=4){this.screen={rgb,a,speed}},
 
-  impact(x,y,blocked,shake){if(opts.quality==='eco')return;
+  impact(x,y,blocked,shake){if(net.predicting||opts.quality==='eco')return;
     this.shake=Math.max(this.shake,shake);
     this.bursts.push({x,y,blocked,angle:Math.random(),scale:Math.min(1.45,.53+shake*.065),age:0});
     const big=Math.min(2,.55+shake/11),rgb=blocked?'110,200,255':'255,190,60';
@@ -1096,8 +1102,8 @@ const FX={
     this.sparks(x,y,4,'255,255,255',650*big);
     if(!blocked){this.drops(x,y,4+shake/2,'#dff2ff',{size:rand(1.5,3)});if(shake>6)for(let i=0;i<4;i++)this.puff(x,y,'225,215,200',{vx:rand(-200,200),vy:rand(-120,80),size:14,grow:80,life:.35,alpha:.5})}
   },
-  dust(x,y){if(opts.quality==='eco')return;for(let i=0;i<9;i++)this.puff(x+rand(-30,30),y-6,'200,182,155',{vx:rand(-220,220),vy:rand(-60,0),size:14,grow:55,life:rand(.35,.7),alpha:.7})},
-  number(x,y,n,blocked){if(opts.quality==='eco')return;this.nums.push({x:x+rand(-20,20),y,n,blocked,life:.9,age:0})},
+  dust(x,y){if(net.predicting||opts.quality==='eco')return;for(let i=0;i<9;i++)this.puff(x+rand(-30,30),y-6,'200,182,155',{vx:rand(-220,220),vy:rand(-60,0),size:14,grow:55,life:rand(.35,.7),alpha:.7})},
+  number(x,y,n,blocked){if(net.predicting||opts.quality==='eco')return;this.nums.push({x:x+rand(-20,20),y,n,blocked,life:.9,age:0})},
 
   update(dt){
     if(this.bursts.length)this.bursts=this.bursts.filter(b=>(b.age+=dt)<.24);
@@ -3081,7 +3087,7 @@ const Finals=(()=>{
 })();
 const $=id=>document.getElementById(id);
 const canvas=$('game'),g=canvas.getContext('2d');
-const player=new Fighter(0),foe=new Fighter(1);
+let player=new Fighter(0),foe=new Fighter(1);
 const cam={x:600,w:760};
 // The host sequences both controllers. Each ordered packet advances exactly two physics steps.
 const net={active:false,host:false,clock:0,local:0,remote:0,seed:1};
@@ -3090,8 +3096,7 @@ function gameRand(a,b){
   net.seed=net.seed*16807%2147483647;
   return a+(b-a)*net.seed/2147483647
 }
-const opts={quality:'auto',size:'100',opacity:'88',flip:false,music:true,voices:true,vibrate:true};
-try{Object.assign(opts,JSON.parse(localStorage.efirOptions||'{}'))}catch{}
+const opts={...preferenceDefaults};
 let damageMarks=[],callouts=[],connectedPad;
 const specialties={
  bomb:{powerheavy:1.24}, smoke:{dash:985}, swim:{sky:1.35}, vomit:{low:1.32}, eggs:{parry:.145},
@@ -3099,7 +3104,7 @@ const specialties={
  barrage:{light:1.25}, gravity:{lift:728}, planes:{heavy:1.24}, dunk:{powerair:1.4}, storm:{high:1.25}, uranium:{parry:.14,powerlow:1.1}
 };
 function style(f,name,def){return specialties[f.char.ult]?.[name]??def}
-function callout(f,msg){if(opts.quality==='eco')return;callouts.push({x:f.x,y:f.y-183,life:.62,msg})}
+function callout(f,msg){if(net.predicting||opts.quality==='eco')return;callouts.push({x:f.x,y:f.y-183,life:.62,msg})}
 function drawCalls(c){
  c.save();c.font='italic 26px Anton,Impact';c.textAlign='center';c.lineWidth=5;
  for(const a of callouts){c.globalAlpha=Math.min(1,a.life*6);c.strokeStyle='#131426';c.fillStyle='#fff473';const y=a.y-50*(.62-a.life);c.strokeText(a.msg,a.x,y);c.fillText(a.msg,a.x,y)}
@@ -3200,33 +3205,32 @@ function simulate(a,b){
 // of that checkpoint, then rolls back before consuming the next host frame.
 // Only ordinary combat is speculated. Supers, KO, audio and scores are committed once.
 function flushPrediction(){
- Object.assign(net,{pending:[],seq:0,ack:0,inputs:[0,0],predicted:0})
+ Object.assign(net,{pending:[],seq:0,ack:0,inputs:[0,0],predicted:0,frameAt:0})
 }
-function predictionWindow(now,queue,ping,held){
- const age=queue.length?now-queue[0].at:0;
- const horizon=Math.max(age,held&31?(ping||0):0);
- const lead=Math.min(10,1+Math.floor(horizon*60/1000));
- return {lead,start:now-(lead-1)*16.667}
+function predictionWindow(now,queue){
+ // Keep 2P moving between unevenly spaced host packets. Spread queued input
+ // across the replay so the most recent tap is visible on this display frame.
+ const gap=net.frameAt?Math.min(65,Math.max(0,now-net.frameAt-1000/60)):0;
+ const horizon=Math.max(queue.length?now-queue[0].at:0,net.latency||0)+gap;
+ const lead=Math.min(12,1+Math.floor(horizon*60/1000));
+ return {lead,start:now-(lead-1)*1000/60}
 }
 function predictiveRender(dt){
- if(!net.active||net.host||net.watching||match.phase!=='fight'||film||Ults.active.length||match.time<.3||(!net.pending.length&&!(net.inputs[1]&31))||player.buffer==='special'||foe.buffer==='special')return render(dt);
- const fork=f=>({...f,cool:{...f.cool},scars:[...(f.scars||[])]});
- const p=fork(player),q=fork(foe),stop=Combat.hitstop,inputs=net.inputs,fx={...FX},
-  history=callouts,time=match.time,oldTexts=Ults.texts,seed=net.seed;
- const now=performance.now(),queue=net.pending;
- // Keep predicting held movement after the host acknowledges the keydown.
- // Bound replay cost and include recent presses even on a slow connection.
- const {lead,start}=predictionWindow(now,queue,net.ping,inputs[1]);
+ if(!net.active||net.host||net.watching||match.phase!=='fight'||film||Ults.active.length||
+    match.time<.3||player.buffer==='special'||foe.buffer==='special')return render(dt);
+ const inputs=net.inputs,queue=net.pending;
+ if(!queue.length&&!(inputs[1]&31)&&foe.state==='idle'&&!foe.buffer)return render(dt);
+ const {lead,start}=predictionWindow(performance.now(),queue);
+ // Work on temporary fighters. Never replay particles, UI, audio or match results.
+ const p=player,q=foe,stop=Combat.hitstop,seed=net.seed;
+ const fork=f=>Object.assign(Object.create(Fighter.prototype),f,{cool:{...f.cool}});
  net.predicting=true;
  try{
-  callouts=history.map(a=>({...a}));
-  for(const k of ['bursts','parts','nums','decals'])FX[k]=FX[k].map(a=>({...a}));
-  if(FX.screen)FX.screen={...FX.screen};
-  Ults.texts=oldTexts.map(a=>({...a}));
+  player=fork(p);foe=fork(q);
   let n=inputs[1]&31,j=0;
   for(let i=0;i<lead;i++){
    n&=31;
-   while(j<queue.length&&(i===lead-1||queue[j].at<=start+i*16.667)){
+   while(j<queue.length&&(i===lead-1||queue[j].at<=start+i*1000/60)){
      const mask=queue[j++].mask;n=(mask&31)|((n|mask)&224)
    }
    simulate(inputs[0]&31,n);
@@ -3234,11 +3238,9 @@ function predictiveRender(dt){
   }
   net.predicted++;render(dt)
  }finally{
-  Object.assign(player,p);Object.assign(foe,q);Object.assign(FX,fx);
-  callouts=history;Combat.hitstop=stop;net.inputs=inputs;net.seed=seed;match.time=time;Ults.texts=oldTexts;net.predicting=false
+  player=p;foe=q;Combat.hitstop=stop;net.inputs=inputs;net.seed=seed;net.predicting=false
  }
 }
-
 
 let lastMask=-1,ackSent=-1;
 
@@ -3337,7 +3339,7 @@ addEventListener('blur',()=>{keys.clear();if(net.active)controller()});
 
 function step(dt){
   if(film){advanceFinish(dt);return}
-  if(Combat.hitstop>0){Combat.hitstop-=dt;FX.shake*=Math.exp(-4*dt);return}
+  if(Combat.hitstop>0){Combat.hitstop-=dt;if(!net.predicting)FX.shake*=Math.exp(-4*dt);return}
   if(match.phase==='ko'&&match.t<.48&&match.winner&&!reducedMotion.matches)dt*=.43;
   const live=match.phase==='fight';
   if(net.active){
@@ -3352,9 +3354,10 @@ function step(dt){
   player.update(dt,foe);foe.update(dt,player);
   Combat.separate(player,foe);
   miniStep(dt);Combat.resolve(player,foe);
+  if(net.predicting)return;
   Ults.update(dt);
   FX.update(dt);callouts=callouts.filter(a=>(a.life-=dt)>0);
-  if(!net.predicting)updateMatch(dt);
+  updateMatch(dt);
 }
 
 function resize(){
@@ -3564,10 +3567,35 @@ function loop(now){
     $('touch').classList.toggle('flip',opts.flip);
     $('touch').style.setProperty('--factor',opts.size/100);$('touch').style.setProperty('--opacity',opts.opacity/100)
   }
+  const prefInputs=[...$('prefs').querySelectorAll('[data-opt]')];
+  const flags={sound:'sound',crowd:'crowd',ai:'ai',inf:'infinite',boxes:'boxes',training:'training'};
+  const sliders={speed:'speed',size:'fighterSize',grav:'gravity'};
+  const prefSync=preferenceSync(prefs=>{
+    Object.assign(opts,prefs);
+    for(const e of prefInputs)e[e.type==='checkbox'?'checked':'value']=prefs[e.dataset.opt];
+    $('blood').checked=blood=prefs.blood;
+    // Never change online physics on a page restore.
+    const target=net.active?saved:settings;
+    for(const [id,k] of Object.entries(flags))$(id).checked=target[k]=prefs[k];
+    $('dummy').value=target.dummy=prefs.dummy;
+    for(const [id,k] of Object.entries(sliders)){
+      target[id==='grav'?'gravity':id]=prefs[k];
+      $(id).value=prefs[k];
+      $('o_'+id).textContent=$(id).value;
+    }
+    settings.sound=prefs.sound;
+    settings.crowd=prefs.crowd;
+    syncSound();applyOptions();resize()
+  },$('syncStatus'));
   applyOptions();
-  for(const e of $('prefs').querySelectorAll('[data-opt]')){
+  for(const e of prefInputs){
     const k=e.dataset.opt,prop=e.type==='checkbox'?'checked':'value';
-    e[prop]=opts[k];e.oninput=()=>{opts[k]=e[prop];applyOptions();resize();try{localStorage.efirOptions=JSON.stringify(opts)}catch{}}
+    e[prop]=opts[k];
+    e.oninput=()=>{
+      opts[k]=e[prop];applyOptions();
+      if(k==='quality')resize();
+      prefSync.change(k,opts[k])
+    }
   }
   if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
   document.addEventListener('pointerdown',()=>{Sfx.unlock();voice('Welcome to EFIR Fight Club!',.74)},{once:true});
@@ -3596,16 +3624,20 @@ function loop(now){
   const showDev=o=>{$('dev').hidden=!o;if(o)preview()};
   $('devBtn').onclick=()=>{closeMenu();showDev(true);document.activeElement.blur()};
   $('devClose').onclick=()=>{showDev(false);document.activeElement.blur()};
-  const check=(id,key)=>$(id).onchange=e=>{settings[key]=e.target.checked;e.target.blur()};
-  check('ai','ai');check('inf','infinite');check('boxes','boxes');check('sound','sound');check('force','force');check('crowd','crowd');check('training','training');
+  for(const [id,k] of Object.entries(flags))$(id).onchange=e=>{
+    settings[k]=e.target.checked;
+    if(net.active&&saved&&(k==='sound'||k==='crowd'))saved[k]=settings[k];
+    prefSync.change(k,settings[k]);e.target.blur()
+  };
+  $('force').onchange=e=>{settings.force=e.target.checked;e.target.blur()};
   $('inf').addEventListener('change',()=>{if(settings.infinite&&match.phase!=='fight')resetAll()});
-  $('dummy').onchange=e=>{settings.dummy=e.target.value;settings.ai=false;$('ai').checked=false;e.target.blur()};
+  $('dummy').onchange=e=>{settings.dummy=e.target.value;settings.ai=false;$('ai').checked=false;prefSync.change('dummy',settings.dummy);prefSync.change('ai',false);e.target.blur()};
   $('oppAtk').onclick=e=>{if(match.phase==='fight')foe.press(['light','heavy','kick'][Math.random()*3|0]);e.target.blur()};
   $('oppBlk').onclick=e=>{foe.force=2;e.target.blur()};
   $('reset').onclick=e=>{resetAll();e.target.blur()};
   for(const [id,key] of [['speed','speed'],['size','size'],['grav','gravity']]){
     const el=$(id),show=()=>$('o_'+id).textContent=el.value;
-    el.oninput=()=>{settings[key]=+el.value;show();player.clamp();foe.clamp()};el.onchange=()=>el.blur();show();
+    el.oninput=()=>{settings[key]=+el.value;prefSync.change(sliders[id],settings[key]);show();player.clamp();foe.clamp()};el.onchange=()=>el.blur();show();
   }
 
   const cur=()=>SHEETS[$('who').value];
@@ -3658,6 +3690,7 @@ function loop(now){
       if(result.error){msg.textContent=result.error;return}
       if(result.url){location.assign(result.url);return}
       account=result
+      if(['me','login','register','logout'].includes(op))prefSync.load(account,op==='me')
       if(account.owned?.length){
         if(!owns(pick[0])&&stepNo===0&&!net.active)pick[0]=account.owned[0]
         for(const id of ['fighterChoice','swap'])for(const o of $(id).options)o.disabled=!owns(+o.value)
@@ -3689,7 +3722,7 @@ function loop(now){
     }
     const first=!account.owned.length,c=CHARACTERS[i]
     view.innerHTML='<h2>'+(first?'Pick your three • '+basket.length+'/3':'My fighters • '+account.owned.length+'/17')+'</h2>'+account.u+' <button id="outFC">Sign out</button> '+(first?'<button id="saveFC" class="on">Keep these 3 forever</button><p>Tap to select or remove. Elite fighters require a code.</p>':'<button id="doneFC" class="on">Back to lobby</button><p><input id="keyFC" placeholder="One-use fighter code"><button id="useFC">Redeem</button></p>')+'<p id="infoFC"></p><div id="clubGrid"></div>'
-    $('outFC').onclick=async()=>{await request('logout');location.reload()}
+    $('outFC').onclick=async()=>{await prefSync.flush();await request('logout');location.reload()}
     $('infoFC').textContent=c.name+' • HP '+c.health+' • Power '+Math.round(c.strength*100)+' • Speed '+Math.round(c.speed*100)+' • Defense '+Math.round(c.defense*100)
     if(first){$('saveFC').disabled=basket.length!==3;$('saveFC').onclick=()=>request('choose',{picks:basket})}
     else{
@@ -3926,7 +3959,7 @@ function loop(now){
     clearTimeout(timeout);timeout=setTimeout(()=>{if(listing&&!peer)leave('Search timed out. Try again.')},window.efirRelay?50000:16000)
   }
   function showSession(){
-    $('session').textContent=(net.watching?'WATCHING':net.host?'1P':'2P')+' • '+sessionCode+(net.ping?' • '+net.ping+' ms':'')+(watchers.size?' • '+watchers.size+' watching':'')
+    $('session').textContent=(net.watching?'WATCHING':net.host?'1P':'2P')+' • '+sessionCode+(net.ping?' • '+(net.direct?'DIRECT ':'')+net.ping+' ms':'')+(watchers.size?' • '+watchers.size+' watching':'')
   }
   function stream(c){
     if(watchers.size>=4){c.close();return}
@@ -3946,9 +3979,11 @@ function loop(now){
   const room=$('room'),statusLine=$('statusLine'),choice=$('fighterChoice'),stageChoice=$('arenaChoice');
   CHARACTERS.forEach((c,i)=>choice.add(new Option(c.name,i)));
   MAPS.forEach((m,i)=>stageChoice.add(new Option(m.name,i)));
-  let peer,link,timeout,watchdog,saved,lastSeen;
+  let peer,link,timeout,watchdog,saved,lastSeen,path;
+  $('directOption').hidden=!(window.efirRelay&&window.RTCPeerConnection);
+  $('directPlay').checked=false;
   net.send=data=>{
-    if(link?.open)link.send(data);
+    if(link?.open){if(path)path.send(data);else link.send(data)}
     if(net.host&&[0,1,'pause','resume','start','restart','finish'].includes(data[0])){
       if(data[0]===1)frameLog.push(data[1]);else if(data[0]===0)for(let i=0;i<data[1];i++)frameLog.push(lastMask);
       for(const c of watchers)if(c.open)c.send(data)
@@ -4000,6 +4035,8 @@ function loop(now){
     if(!room.open)room.showModal()
   }
   function leave(message){
+    path?.stop();path=null;net.direct=false;
+    $('directPlay').checked=false;
     const old=peer;peer=null;link=null;
     editing=false;$('draft').hidden=true;net.done=false;clearListing();quick=false;net.watching=false;sessionCode='';frameLog=[];watchers.clear();document.body.classList.remove('watching');
     clearTimeout(timeout);clearInterval(watchdog);
@@ -4022,7 +4059,7 @@ function loop(now){
   function connect(host,watch=false){
     const code=host?Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase();
     if(!/^[A-Z2-9]{8}$/.test(code))return lobby('Enter the eight characters shown by your host.');
-    Sfx.unlock();net.host=host;sessionCode=code;net.watching=watch;net.ping=0;
+    Sfx.unlock();net.host=host;sessionCode=code;net.watching=watch;net.ping=0;net.latency=0;net.direct=false;
     $('setup').hidden=true;statusLine.textContent=window.efirRelay?'Contacting match server…':'Contacting PeerJS…';
     const id='efir-fight-club-v8-'+code;
     const p=peer=makePeer(host?id:'pf-guest-'+crypto.getRandomValues(new Uint32Array(3)).join('-'));
@@ -4039,26 +4076,44 @@ function loop(now){
     });
     p.on('connection',c=>{if(!host||p!==peer)c.close();else if(c.metadata?.watch)stream(c);else if(link)c.close();else bind(c)});
     function bind(c){
+      if(!quick&&!watch&&!$('directOption').hidden&&$('directPlay').checked){
+        path=new DuelPath(c,host,receive)
+      }
       link=c;expire();statusLine.textContent='Opening player connection…';
       c.on('close',()=>fail('Your opponent disconnected.'));
       c.on('error',()=>fail('Connection lost. Create a new room to reconnect.'));
       c.on('open',()=>{
         if(p!==peer)return;
         lastSeen=Date.now();
+        path?.start();
+        net.send(['ping',Date.now()]);
         watchdog=setInterval(()=>{
           if(Date.now()-lastSeen>12000)return fail('Connection lost. Please reconnect.');
           net.send(['ping',Date.now()])
-        },2000);
+        },1000);
         if(!host&&!watch)net.send(['ready',+choice.value]);
         if(watch){clearTimeout(timeout);statusLine.textContent='Waiting for the fighters…'}
       });
       c.on('data',packet=>{
+        if(p!==peer)return;
+        if(path)path.receive(packet);else receive(packet,false)
+      });
+      function receive(packet,direct){
         if(p!==peer||!Array.isArray(packet))return;
         lastSeen=Date.now();
         const [kind,a,b,m]=packet;
         if(kind==='scores'&&!watch){mergeScores(a);return}
         if(kind==='ping'){net.send(['pong',a]);return}
-        if(kind==='pong'){net.ping=Math.max(1,Date.now()-a);if(net.active)showSession();return}
+        if(kind==='pong'&&Number.isSafeInteger(a)){
+          const rtt=Date.now()-a;
+          if(rtt<0||rtt>12000)return;
+          net.ping=Math.max(1,rtt);
+          // Display the measured ping. Only smooth the prediction horizon.
+          net.latency=(!net.latency||net.direct!==direct)?net.ping:net.latency*.8+net.ping*.2;
+          net.direct=direct;
+          if(net.active)showSession();
+          return
+        }
         if(watch&&kind==='history'&&net.active&&Array.isArray(a)){
           if(!$('vs').hidden)fight();
           const audio=settings.sound;settings.sound=false;
@@ -4081,14 +4136,18 @@ function loop(now){
         if(host&&!paused&&kind==='input'&&Number.isInteger(a)&&a>=0&&a<512&&Number.isSafeInteger(b)&&b>net.ack){net.remote=a&31|((a|net.remote)&480);net.ack=b}
         if(!host&&(kind===0||kind===1)&&Number.isInteger(a)&&a>=0&&a<(kind?262144:4)){
           if(!$('vs').hidden)fight();
-          if(kind){lastMask=a;net.pending=net.pending.filter(k=>k.seq>b)}
+          net.frameAt=performance.now();
+          if(kind){
+            lastMask=a;
+            while(net.pending.length&&net.pending[0].seq<=b)net.pending.shift()
+          }
           for(let j=0;j<(kind?1:a)&&!paused&&lastMask>=0;j++)simulate(lastMask>>9,lastMask&511)
         }
         if(!editing&&host&&kind==='requestPause'&&$('vs').hidden)togglePause();
         if(!host&&kind==='pause'&&match.phase!=='over'&&$('vs').hidden)openMenu('PAUSED');
         if(!host&&kind==='resume'&&match.phase!=='over'&&$('vs').hidden)closeMenu();
         if(!host&&kind==='restart')rematch()
-      })
+      }
     }
   }
   function begin(a,b,m){net.done=false;
@@ -4174,7 +4233,7 @@ function loop(now){
   }
   readPad=pollPad;
 
-  $('blood').onchange=e=>{blood=e.target.checked;if(!blood){player.scars=[];foe.scars=[];FX.parts=FX.parts.filter(p=>p.col!=='#bf0d25');FX.decals=FX.decals.filter(d=>d.col!=='#850f22'&&d.col!=='#bf0d25')}};
+  $('blood').onchange=e=>{blood=e.target.checked;prefSync.change('blood',blood);if(!blood){player.scars=[];foe.scars=[];FX.parts=FX.parts.filter(p=>p.col!=='#bf0d25');FX.decals=FX.decals.filter(d=>d.col!=='#850f22'&&d.col!=='#bf0d25')}};
   function openSelect(){clearFilm();
     clearInterval(net.count);clearTimeout(vsTimer);paused=true;keys.clear();stepNo=0;banner('');
     $('pause').hidden=$('vs').hidden=true;showDev(false);$('select').hidden=false;portraits();refresh();
