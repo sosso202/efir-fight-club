@@ -31,18 +31,18 @@ ws.on('connection',async(s,req)=>{
   if(--budget<0)return s.terminate()
   let a;try{a=JSON.parse(raw)}catch{return s.close()}
   if(!Array.isArray(a))return s.close()
-  const [cmd,k,v,watch]=a
+  const [cmd,k,v]=a
   if(!s.id){
-   if(cmd!=='hello'||typeof k!=='string'||!/^efir-(fight-club-v8-[A-Z2-9]{8}|glass-queue-[a-z0-9-]{1,180})$|^(pf-guest|seek)-[0-9-]{1,40}$/.test(k))return s.close()
+   if(cmd!=='hello'||typeof k!=='string'||!/^efir-(fight-club-v9-[A-Z2-9]{8}|glass-queue-[a-z0-9-]{1,180})$|^(pf-guest|seek)-[0-9-]{1,40}$/.test(k))return s.close()
    if(users.has(k)){s.push('error','unavailable-id');return s.close()}
    users.set(k,s);s.id=k;return s.push('open')
   }
   if(typeof k!=='string'||k.length>64)return s.close()
   if(cmd==='dial'){
    const t=users.get(v)
-   if(!t||t===s||s.links.size||t.links.size>=6||t.links.has(k)||
+   if(!t||t===s||a[3]||s.links.size||t.links.size||
     !(s.id.startsWith('seek-')&&v.startsWith('efir-glass-')||s.id.startsWith('pf-guest-')&&v.startsWith('efir-fight-')))return s.push('error','peer-unavailable')
-   if(!watch&&!t.links.has(t.player))t.player=k;t.links.set(k,s);s.links.set(k,t);t.push('incoming',k,s.id,!!watch);s.push('connected',k)
+   t.player=k;t.links.set(k,s);s.links.set(k,t);t.push('incoming',k,s.id);s.push('connected',k)
   }else if(cmd==='send'&&Array.isArray(v)){const t=s.links.get(k);if(!t)return;const host=s.id.startsWith('efir-fight-');if(['ready','pick'].includes(v[0])&&(host||!s.owned.includes(v[1])))return s.close();if(['draft','start'].includes(v[0])&&(!host||!s.owned.includes(v[1])||!s.links.get(s.player)?.owned.includes(v[2])))return s.close();t.push('data',k,v)}
   else if(cmd==='end')drop(k)
  })

@@ -1,7 +1,7 @@
 'use strict'
 
 // Opt-in for two friends. Keep the ordered server stream as a backup, and
-// race only input, tick and latency packets against the direct data channel.
+// race only input and latency packets against the direct data channel.
 // Draft, start, pause and other control messages must pass through the server.
 class DuelPath {
   constructor(link,host,deliver){
@@ -63,7 +63,7 @@ class DuelPath {
       try{packet=JSON.parse(event.data)}catch{return}
       if(!Array.isArray(packet))return
       const kind=packet[0]
-      if(kind!=='ping'&&kind!=='pong'&&!(this.host?kind==='input':kind===0||kind===1))return
+      if(!['input','ping','pong'].includes(kind))return
       this.accept(packet,true)
     }
   }
@@ -72,7 +72,7 @@ class DuelPath {
     const packet=[...data,{order:++this.sent}]
     const ch=this.channel
     if(ch?.readyState==='open'&&ch.bufferedAmount<4096&&
-       [0,1,'input','ping','pong'].includes(data[0])){
+       ['input','ping','pong'].includes(data[0])){
       try{ch.send(JSON.stringify(packet))}catch{/* Server copy still follows. */}
     }
     this.link.send(packet)

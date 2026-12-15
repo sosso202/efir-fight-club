@@ -11,7 +11,7 @@ test('private room accepts the first copy in order across server-only controls a
   sender.attach({label:'duel',readyState:'open',bufferedAmount:0,send:s=>direct.push(s)})
   receiver.attach({label:'duel'})
   const deliver=i=>receiver.channel.onmessage({data:direct[i]})
-  const start=['start',1,2,0],first=[1,1024,0],repeat=[0,1]
+  const start=['start',1,2,0],first=['input',1,0,32],repeat=['input',1,1,0]
   sender.send(start)
   sender.send(first)
   sender.send(repeat)

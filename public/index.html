@@ -305,7 +305,7 @@ body.touch .hint span{display:none}
 #touch.flip{flex-direction:row-reverse}
 body.touch #touch .pad,body.touch #touch .acts{scale:var(--factor,1)}
 body.touch #touch{opacity:var(--opacity,.88)}
-body.cinematic.touch #touch,body.watching #touch{visibility:hidden}
+body.cinematic.touch #touch{visibility:hidden}
 @media(orientation:landscape) and (max-height:540px){
 #select .big dl{display:grid;gap:2px;font-size:clamp(7px,2.4dvh,12px)}
 #select .big em{display:none}
@@ -369,7 +369,7 @@ body.eco *{animation:none!important;backdrop-filter:none!important}
 #nav #locker{color:#ffda24;font:bold 13px system-ui;min-width:42px}
 </style>
 <dialog id="club"><div id="clubView"></div><p id="clubMsg"></p></dialog>
-<script src="duel.js"></script><script src="preferences.js"></script><script src="peerjs.min.js"></script><script src="efir-server.js"></script>
+<script src="rollback.js"></script><script src="duel.js"></script><script src="preferences.js"></script><script src="peerjs.min.js"></script><script src="efir-server.js"></script>
 <script>
 class Signals{
  constructor(){this.events=new Map()}
@@ -385,10 +385,10 @@ class ClubPeer extends Signals{
   ws.onclose=()=>{if(!this.closed)this.emit('error',{type:'network'})}
   ws.onmessage=e=>{
    if(this.closed)return
-   const [cmd,k,v,watch]=JSON.parse(e.data)
+   const [cmd,k,v]=JSON.parse(e.data)
    if(cmd==='open')return this.emit('open')
    if(cmd==='error')return this.emit('error',{type:k})
-   if(cmd==='incoming')this.emit('connection',this.wire(k,v,{watch}))
+   if(cmd==='incoming')this.emit('connection',this.wire(k,v))
    const c=this.links.get(k)
    if(!c)return
    if(cmd==='incoming'||cmd==='connected'){c.open=true;c.emit('open')}
@@ -404,7 +404,7 @@ class ClubPeer extends Signals{
  }
  connect(dst,o){
   const k=crypto.getRandomValues(new Uint32Array(4)).join('-')
-  this.send('dial',k,dst,o.metadata?.watch)
+  this.send('dial',k,dst)
   return this.wire(k,dst,o.metadata)
  }
  destroy(){this.closed=true;this.ws.close();this.links.clear()}
@@ -507,7 +507,7 @@ body.touch #roster{padding:2.4dvh 0}
 <div class="twins"><button id="host">CREATE ROOM</button><button id="quick">QUICK MATCH</button></div>
 <hr>
 <input aria-label="Room code" id="code" maxlength="8" autocomplete="off" placeholder="ROOM CODE">
-<div class="twins"><button id="join">JOIN AS 2P</button><button id="watch">WATCH</button></div><details><summary>FIGHTER LEADERBOARD</summary><div id="ranking"></div></details>
+<div class="twins"><button id="join">JOIN AS 2P</button></div><details><summary>FIGHTER LEADERBOARD</summary><div id="ranking"></div></details>
 </div>
 <section id="draft" hidden><div id="cards"></div><select id="swap" aria-label="Character"></select><button id="roulette">RANDOM CHARACTER</button><button id="readyBtn">READY</button></section><div id="pin"></div>
 <p role="status" id="statusLine"></p>
@@ -740,7 +740,7 @@ class Fighter{
   constructor(id){this.id=id;this.char=CHARACTERS[0];this.reset()}
   reset(){
     Object.assign(this,{x:this.id?760:440,y:0,vx:0,vy:0,face:this.id?-1:1,hp:this.char.health,meter:0,state:'idle',t:0,move:null,
-      prevDir:0,lastDir:0,tapT:0,dashCD:0,guardCD:0,parry:0,riposte:0,guardHeld:false,chain:0,juggles:0,hit:false,cool:{},input:{},buffer:null,bufferT:0,invuln:0,combo:0,comboT:0,comboDmg:0,walkDir:0,root:0,ultPose:12,flash:0,tintT:0,tint:''});
+      swingID:0,guarded:false,name:null,prevDir:0,lastDir:0,tapT:0,dashCD:0,guardCD:0,parry:0,riposte:0,guardHeld:false,chain:0,juggles:0,hit:false,cool:{},input:{},buffer:null,bufferT:0,invuln:0,combo:0,comboT:0,comboDmg:0,walkDir:0,root:0,ultPose:12,flash:0,tintT:0,tint:''});
   }
   get grounded(){return this.y>=0&&this.vy>=0}
   set(state,t=0){this.state=state;this.t=t;if(state!=='attack')this.move=null}
@@ -1090,7 +1090,9 @@ const FX={
   decal(type,x,o={}){if(opts.quality==='eco')return;this.decals.push({type,x,y:rand(-4,10),r:30,seed:rand(0,9),life:4,...o});if(this.decals.length>60)this.decals.shift()},
   flash(rgb,a,speed=4){this.screen={rgb,a,speed}},
 
-  impact(x,y,blocked,shake){if(net.predicting||opts.quality==='eco')return;
+  impact(x,y,blocked,shake){
+    if(opts.quality==='eco')return;
+    if(net.effects){net.effects.push(()=>this.impact(x,y,blocked,shake));return}
     this.shake=Math.max(this.shake,shake);
     this.bursts.push({x,y,blocked,angle:Math.random(),scale:Math.min(1.45,.53+shake*.065),age:0});
     const big=Math.min(2,.55+shake/11),rgb=blocked?'110,200,255':'255,190,60';
@@ -1103,7 +1105,11 @@ const FX={
     if(!blocked){this.drops(x,y,4+shake/2,'#dff2ff',{size:rand(1.5,3)});if(shake>6)for(let i=0;i<4;i++)this.puff(x,y,'225,215,200',{vx:rand(-200,200),vy:rand(-120,80),size:14,grow:80,life:.35,alpha:.5})}
   },
   dust(x,y){if(net.predicting||opts.quality==='eco')return;for(let i=0;i<9;i++)this.puff(x+rand(-30,30),y-6,'200,182,155',{vx:rand(-220,220),vy:rand(-60,0),size:14,grow:55,life:rand(.35,.7),alpha:.7})},
-  number(x,y,n,blocked){if(net.predicting||opts.quality==='eco')return;this.nums.push({x:x+rand(-20,20),y,n,blocked,life:.9,age:0})},
+  number(x,y,n,blocked){
+    if(opts.quality==='eco')return;
+    if(net.effects){net.effects.push(()=>this.number(x,y,n,blocked));return}
+    this.nums.push({x:x+rand(-20,20),y,n,blocked,life:.9,age:0})
+  },
 
   update(dt){
     if(this.bursts.length)this.bursts=this.bursts.filter(b=>(b.age+=dt)<.24);
@@ -1199,6 +1205,7 @@ const Sfx={
   },
   // Short voiced vowel through three vocal resonances, then an unvoiced hiss.
   uss(n,finish){
+    if(net.effects){net.effects.push(()=>this.uss(n,finish));return}
     if(net.predicting||!settings.sound||!this.ctx)return;
     const c=this.ctx,t=c.currentTime,d=finish?.31:.105;
     const voice=c.createOscillator(),amp=c.createGain();
@@ -1229,6 +1236,7 @@ const Sfx={
   },
   bell(){this.tone(880,870,.5,'triangle',.25);this.tone(1320,1300,.35,'sine',.15)},
   play(k){
+    if(net.effects){net.effects.push(()=>this.play(k));return}
     if(net.predicting||!settings.sound||!this.ctx)return;
     const beep=(...a)=>this.tone(...a);
     ({super:()=>{beep(120,900,.5,'sawtooth',.2);beep(240,1800,.5,'square',.08)},
@@ -1474,7 +1482,7 @@ function rim(g,x,y,s,dir,front=false,flex=0){
 
 let squad=[],serial=0;
 function miniStep(dt){
- if(net.predicting||match.phase!=='fight')return;
+ if(match.phase!=='fight')return;
  const s=settings.size;
  for(const m of squad){
   const {o,f}=m;
@@ -2217,8 +2225,9 @@ const Ults={
     o.set('ult');o.meter=0;o.vx=o.vy=0;o.y=0;
     const u={def,o,f:foe,t:0};def.start(u);this.active.push(u);
     const cy=-150*settings.size;FX.glow(o.x,cy,'255,205,70',230,.5);FX.ring(o.x,cy,'255,230,150',30,900,.4,{w:14});FX.sparks(o.x,cy,30,'255,210,80',800,{g:0});
-    if(!net.predicting){const tag=$('specialTag');tag.hidden=false;tag.textContent=o.char.name+'   /   '+def.title;tag.style.borderColor=o.id?'#ff4567':'#25ccff';tag.prepend($('face'+o.id).cloneNode(false));tag.firstChild.removeAttribute('id');tag.firstChild.getContext('2d').drawImage($('face'+o.id),0,0);clearTimeout(net.tag);net.tag=setTimeout(()=>tag.hidden=true,760);
+    const announce=()=>{const tag=$('specialTag');tag.hidden=false;tag.textContent=o.char.name+'   /   '+def.title;tag.style.borderColor=o.id?'#ff4567':'#25ccff';tag.prepend($('face'+o.id).cloneNode(false));tag.firstChild.removeAttribute('id');tag.firstChild.getContext('2d').drawImage($('face'+o.id),0,0);clearTimeout(net.tag);net.tag=setTimeout(()=>tag.hidden=true,760);
     if(opts.quality!=='eco')FX.ring(o.x,-110,'95,217,255',10,1050,.36,{w:9})}
+    if(net.effects)net.effects.push(announce);else announce();
     Sfx.play('super');voice(lines[o.char.ult],.95+o.id*.12);
   },
   release(o){if(o.state==='ult'){o.set('idle');o.y=0;o.vy=0}},
@@ -3089,7 +3098,7 @@ const $=id=>document.getElementById(id);
 const canvas=$('game'),g=canvas.getContext('2d');
 let player=new Fighter(0),foe=new Fighter(1);
 const cam={x:600,w:760};
-// The host sequences both controllers. Each ordered packet advances exactly two physics steps.
+// The host manages the room. Both peers run the same combat simulation.
 const net={active:false,host:false,clock:0,local:0,remote:0,seed:1};
 function gameRand(a,b){
   if(!net.active)return rand(a,b);
@@ -3111,11 +3120,12 @@ function drawCalls(c){
  c.restore()
 }
 function rumble(v){
- if(net.predicting||net.watching||!opts.vibrate)return;
+ if(net.effects){net.effects.push(()=>rumble(v));return}
+ if(!opts.vibrate)return;
  try{connectedPad?.vibrationActuator?.playEffect('dual-rumble',{duration:60+120*v,strongMagnitude:v,weakMagnitude:v*.65})?.catch(()=>{})}catch{}
 }
 function impact(f,d,ko){
- if(net.predicting)return;
+ if(net.effects){net.effects.push(()=>impact(f,d,ko));return}
  rumble(Math.min(1,d/19));
  if(d>=10||ko){
    Crowd.cheer=ko?2:1.25;
@@ -3157,6 +3167,7 @@ for(const [k,v] of Object.entries(lines))voiceKeys[v]=k;
 const voiceClips=Object.fromEntries([...new Set(Object.values(voiceKeys))].map(k=>[k,new Audio('./voices/'+k+'.mp3')]));
 let currentVoice=null;
 function voice(text){
+ if(net.effects){net.effects.push(()=>voice(text));return}
  if(!settings.sound||!opts.voices||net.predicting)return;
  const clip=voiceClips[voiceKeys[text]];
  if(!clip)return;
@@ -3182,86 +3193,104 @@ function score(dt){
 
 const buttons=['KeyA','KeyD','KeyW','KeyS','KeyI','KeyJ','KeyK','KeyL','KeyU'];
 function controller(pressed){
-  if(net.watching)return;
   const mask=buttons.reduce((m,k,i)=>(i<5?keys.has(k):pressed===k)?m|1<<i:m,0);
-  if(net.host)net.local=mask&31|((mask|net.local)&480);
-  else{
-    const seq=++net.seq;
-    net.pending.push({seq,mask,at:performance.now()});if(net.pending.length>40)net.pending.shift();
-    net.send(['input',mask,seq])
-  }
+  // Each peer owns one controller, and sends its input once per numbered frame.
+  net.local=(mask&31)|((mask|net.local)&480)
 }
-function simulate(a,b){
-  net.inputs=[a,b];
-  if(match.phase==='fight'){
-    [player,foe].forEach((f,i)=>{
-      const n=net.inputs[i];
-      if(n&480)f.press(n&256?'special':n&128?'kick':n&64?'heavy':'light')
-    })
-  }
-  step(1/120);step(1/120)
+function takeInput(){
+ const mask=net.local
+ net.local&=31
+ return mask
 }
-// The host commits 60Hz frames. 2P replays unacknowledged controls ahead
-// of that checkpoint, then rolls back before consuming the next host frame.
-// Only ordinary combat is speculated. Supers, KO, audio and scores are committed once.
-function flushPrediction(){
- Object.assign(net,{pending:[],seq:0,ack:0,inputs:[0,0],predicted:0,frameAt:0})
+// Snapshot mutable gameplay only. Sprite sheets, attack definitions and actor
+// references retain identity. Projectile paths and summoned fighters are mutable.
+function cloneMove(value){
+ if(!value||typeof value!=='object'||value===player||value===foe)return value
+ if(Array.isArray(value))return value.map(cloneMove)
+ const copy={}
+ for(const k in value)copy[k]=k==='def'||k==='tex'?value[k]:cloneMove(value[k])
+ return copy
 }
-function predictionWindow(now,queue){
- // Keep 2P moving between unevenly spaced host packets. Spread queued input
- // across the replay so the most recent tap is visible on this display frame.
- const gap=net.frameAt?Math.min(65,Math.max(0,now-net.frameAt-1000/60)):0;
- const horizon=Math.max(queue.length?now-queue[0].at:0,net.latency||0)+gap;
- const lead=Math.min(12,1+Math.floor(horizon*60/1000));
- return {lead,start:now-(lead-1)*1000/60}
+function checkpoint(){
+ // Inputs are ignored outside combat, including during cinematic playback.
+ if(match.phase!=='fight')return null
+ const fighter=f=>({...f,cool:{...f.cool},scars:f.scars.slice()})
+ return {p:fighter(player),q:fighter(foe),match:{...match,wins:match.wins.slice()},
+   hitstop:Combat.hitstop,seed:net.seed,serial,squad:cloneMove(squad),
+   active:cloneMove(Ults.active),texts:cloneMove(Ults.texts),lethalCast}
 }
-function predictiveRender(dt){
- if(!net.active||net.host||net.watching||match.phase!=='fight'||film||Ults.active.length||
-    match.time<.3||player.buffer==='special'||foe.buffer==='special')return render(dt);
- const inputs=net.inputs,queue=net.pending;
- if(!queue.length&&!(inputs[1]&31)&&foe.state==='idle'&&!foe.buffer)return render(dt);
- const {lead,start}=predictionWindow(performance.now(),queue);
- // Work on temporary fighters. Never replay particles, UI, audio or match results.
- const p=player,q=foe,stop=Combat.hitstop,seed=net.seed;
- const fork=f=>Object.assign(Object.create(Fighter.prototype),f,{cool:{...f.cool}});
- net.predicting=true;
+function restoreFrame(s){
+ Object.assign(player,s.p);Object.assign(foe,s.q);Object.assign(match,s.match)
+ Combat.hitstop=s.hitstop;net.seed=s.seed;serial=s.serial;squad=s.squad
+ Ults.active=s.active;Ults.texts=s.texts;lethalCast=s.lethalCast
+}
+function fingerprint(){
+ const actor=f=>[f.x,f.y,f.vx,f.vy,f.state,f.hp,f.meter,f.combo,f.hit,f.t,f.root]
+ const data=JSON.stringify([match.phase,match.round,match.wins,match.time,net.seed,
+   Combat.hitstop,actor(player),actor(foe),Ults.active.length,squad.length],
+   (_,v)=>typeof v==='number'?Math.round(v*1000):v)
+ let h=2166136261
+ for(let i=0;i<data.length;i++)h=Math.imul(h^data.charCodeAt(i),16777619)
+ return h>>>0
+}
+function simulate(a,b,confirmed,replay,effects){
+ const live=match.phase==='fight'
+ net.inputs=live?[a,b]:[0,0]
+ net.predicting=replay
+ net.speculative=live&&!confirmed
+ net.blocked=false
+ net.effects=live?effects:null
  try{
-  player=fork(p);foe=fork(q);
-  let n=inputs[1]&31,j=0;
-  for(let i=0;i<lead;i++){
-   n&=31;
-   while(j<queue.length&&(i===lead-1||queue[j].at<=start+i*1000/60)){
-     const mask=queue[j++].mask;n=(mask&31)|((n|mask)&224)
-   }
-   simulate(inputs[0]&31,n);
-   if(player.hp<=0||foe.hp<=0)break;
+  if(live){
+    for(const f of [player,foe]){
+      const n=net.inputs[f.id]
+      if(n&480)f.press(n&256?'special':n&128?'kick':n&64?'heavy':'light')
+    }
   }
-  net.predicted++;render(dt)
+  step(1/120)
+  if(!net.blocked)step(1/120)
+  return net.blocked
  }finally{
-  player=p;foe=q;Combat.hitstop=stop;net.inputs=inputs;net.seed=seed;net.predicting=false
+  net.predicting=false;net.speculative=false;net.effects=null
  }
 }
-
-let lastMask=-1,ackSent=-1;
-
-function commit(a,b){
- const v=a*512+b;
- if(v!==lastMask||net.ack!==ackSent||v&(480*513)){
- net.send([1,v,net.ack]);lastMask=v;ackSent=net.ack
- }else net.send([0,1])
+function resetTimeline(){
+ const epoch=++net.epoch
+ net.clock=0;net.local=0;net.seed=1;net.inputs=[0,0]
+ net.remoteChecks=new Map()
+ net.lastHash=-1
+ net.rb=new Rollback({
+   host:net.host,delay:net.latency>105?2:1,
+   save:checkpoint,restore:restoreFrame,step:simulate,checksum:fingerprint,
+   send(n,mask,lead){
+    const packet=['input',epoch,n,mask,lead]
+    for(const [frame,hash] of net.rb.checks){
+      if(frame>net.lastHash){packet.push(frame,hash);net.lastHash=frame;break}
+    }
+    net.send(packet)
+   }
+ })
 }
-flushPrediction();
 function advance(dt){
-  if(!net.host)return;
-  net.clock+=dt;
-  while(net.clock>=1/60&&!paused){
-    net.clock-=1/60;
-    commit(net.local,net.remote);
-    simulate(net.local,net.remote);
-    net.local&=31;net.remote&=31
-  }
+ if(paused||!net.rb)return
+ const rb=net.rb
+ rb.settle()
+ // Compare peer frame leads, so neither side chases the other at high RTT.
+ // Catch up after jitter without accumulating a backlog during a long stall.
+ const behind=rb.peerLead-(rb.frame-rb.known)
+ net.clock=Math.min(.066,net.clock+dt*(behind>4?1.08:behind< -4?.94:1))
+ while(net.clock>=1/60&&!paused){
+   net.clock-=1/60
+   if(!rb.tick(takeInput)){net.clock=0;break}
+ }
+ for(const [n,hash] of rb.checks){
+   if(net.remoteChecks.has(n)){
+     if(net.remoteChecks.get(n)!==hash)return net.desync()
+     net.remoteChecks.delete(n)
+   }
+   if(n<rb.frame-300)rb.checks.delete(n)
+ }
 }
-
 const keys=new Set();
 let last=0,paused=true,map=MAPS[0].id;
 // phase: intro -> fight -> ko (round finished) -> over (match finished)
@@ -3278,15 +3307,16 @@ function resetAll(){squad=[];serial=0;clearTimeout(net.tag);$('specialTag').hidd
   damageMarks=[];callouts=[];Ults.clear();player.reset();foe.reset();foe.force=0;FX.clear();Combat.hitstop=0;AI.t=.8;AI.plan='wait';
   Object.assign(match,{phase:'fight',time:ROUND_TIME,winner:null,t:0});banner('');
 }
-function startRound(){net.pending=[];
+function startRound(){
   const meters=[player.meter,foe.meter];
   resetAll();
   if(match.round>1){player.meter=meters[0];foe.meter=meters[1]}
-  match.phase='intro';match.t=0;match.said=0;keys.clear();net.local=net.remote=0;
+  match.phase='intro';match.t=0;match.said=0;keys.clear();net.local=0;
 }
-function startMatch(){net.done=false;net.rx=NaN;lastMask=-1;ackSent=-1;match.round=1;match.wins=[0,0];startRound()}
+function startMatch(){net.done=false;net.rx=NaN;match.round=1;match.wins=[0,0];startRound()}
 
 function endRound(timeUp){
+  if(net.speculative){net.blocked=true;return}
   const pc=f=>f.hp/f.char.health;
   match.winner=pc(player)===pc(foe)?null:pc(player)>pc(foe)?player:foe;
   match.phase='ko';match.t=0;match.said=0;Ults.clear();
@@ -3317,7 +3347,7 @@ function updateMatch(dt){
       banner(w?`${w.char.name} WINS`:'DRAW',w&&w.hp===w.char.health?'PERFECT':'','slam');
     }
     if(m.t>3.2){
-      if(w&&m.wins[w.id]>=ROUNDS_TO_WIN){m.phase='over';if(!net.active||net.host)finishGame(w.id)}
+      if(w&&m.wins[w.id]>=ROUNDS_TO_WIN){m.phase='over';finishGame(w.id)}
       else{m.round++;startRound()}
     }
   }
@@ -3325,7 +3355,7 @@ function updateMatch(dt){
 
 function down(code){
   Sfx.unlock();
-  if(paused||film||net.watching)return;
+  if(paused||film)return;
   if(keys.has(code))return;keys.add(code);if(net.active)return controller(code);
   if(code==='KeyR')return startMatch();
   const a={KeyJ:'light',KeyK:'heavy',KeyL:'kick',KeyU:'special'}[code];
@@ -3340,7 +3370,7 @@ addEventListener('blur',()=>{keys.clear();if(net.active)controller()});
 function step(dt){
   if(film){advanceFinish(dt);return}
   if(Combat.hitstop>0){Combat.hitstop-=dt;if(!net.predicting)FX.shake*=Math.exp(-4*dt);return}
-  if(match.phase==='ko'&&match.t<.48&&match.winner&&!reducedMotion.matches)dt*=.43;
+  if(match.phase==='ko'&&match.t<.48&&match.winner&&(net.active||!reducedMotion.matches))dt*=.43;
   const live=match.phase==='fight';
   if(net.active){
     [player,foe].forEach((f,i)=>{
@@ -3354,9 +3384,8 @@ function step(dt){
   player.update(dt,foe);foe.update(dt,player);
   Combat.separate(player,foe);
   miniStep(dt);Combat.resolve(player,foe);
-  if(net.predicting)return;
   Ults.update(dt);
-  FX.update(dt);callouts=callouts.filter(a=>(a.life-=dt)>0);
+  if(!net.predicting){FX.update(dt);callouts=callouts.filter(a=>(a.life-=dt)>0)}
   updateMatch(dt);
 }
 
@@ -3533,11 +3562,12 @@ function loop(now){
   let dt=Math.min(.05,(now-last)/1000||0);last=now;
   const frame=dt;score(dt);
   if(!paused){net.frames=(net.frames||0)+1;if(now-(net.fpsAt||0)>750){
-    $('perf').textContent=Math.round(net.frames*1000/(now-(net.fpsAt||0)))+' FPS'+(net.active?'  '+(net.ping||'…')+' ms':'');net.frames=0;net.fpsAt=now
+    const lead=net.rb?Math.max(0,net.rb.frame-net.rb.known):0;
+    $('perf').textContent=Math.round(net.frames*1000/(now-(net.fpsAt||0)))+' FPS'+(net.active?'  '+(net.ping||'…')+' ms  RB '+lead+'f':'');net.frames=0;net.fpsAt=now
   }}
   if(paused)dt=0;
   if(net.active)advance(dt);else while(dt>0){const h=Math.min(dt,1/120);step(h);dt-=h}
-  if(!paused){predictiveRender(frame);if(!film)hud()}
+  if(!paused){render(frame);if(!film)hud()}
   requestAnimationFrame(loop);
 }
 
@@ -3889,9 +3919,8 @@ function loop(now){
     }));
     [0,1].forEach(i=>{if(player.sheet)face($('face'+i),[player,foe][i].sheet)});
   }
-  const watchers=new Set();
-  let listing,sessionCode='',frameLog=[],lineup,quick=false;
-  const lobbyKey='efir-glass-queue-'+location.hostname.replace(/[^a-z0-9]/gi,'-');
+  let listing,sessionCode='',quick=false;
+  const lobbyKey='efir-glass-queue-v9-'+location.hostname.replace(/[^a-z0-9]/gi,'-');
   let board=[];
   try{board=JSON.parse(localStorage.efirShared||'[]')}catch{}
   function mergeScores(rows){
@@ -3916,7 +3945,7 @@ function loop(now){
     $('ranking').textContent='Last '+board.length+' online results shared between opponents (up to 200).\n'+rows.map(([name,w],i)=>(i+1)+'  '+name+'   •   '+w+' wins').join('\n')+'\nOn this device • '+Object.values(table).reduce((a,b)=>a+b,0)+' matches'
   }
   function result(){
-    if(!net.active||net.watching||!match.winner)return;
+    if(!net.active||!match.winner)return;
     if(net.host){
       mergeScores([[Date.now()+'-'+crypto.getRandomValues(new Uint32Array(1))[0],CHARACTERS.indexOf(match.winner.char)]]);
       net.send(['scores',board])
@@ -3959,23 +3988,8 @@ function loop(now){
     clearTimeout(timeout);timeout=setTimeout(()=>{if(listing&&!peer)leave('Search timed out. Try again.')},window.efirRelay?50000:16000)
   }
   function showSession(){
-    $('session').textContent=(net.watching?'WATCHING':net.host?'1P':'2P')+' • '+sessionCode+(net.ping?' • '+(net.direct?'DIRECT ':'')+net.ping+' ms':'')+(watchers.size?' • '+watchers.size+' watching':'')
+    $('session').textContent=(net.host?'1P':'2P')+' • '+sessionCode+(net.ping?' • '+(net.direct?'DIRECT ':'')+net.ping+' ms':'')
   }
-  function stream(c){
-    if(watchers.size>=4){c.close();return}
-    c.on('open',()=>{
-      watchers.add(c);showSession();
-      if(net.active){
-        c.send(['start',...lineup]);
-        for(let i=0;i<frameLog.length;i+=300)c.send(['history',frameLog.slice(i,i+300)]);
-        if(paused&&match.phase!=='over'&&$('vs').hidden)c.send(['pause'])
-      }
-    });
-    const remove=()=>{watchers.delete(c);showSession()};
-    c.on('close',remove);c.on('error',remove);
-    c.on('data',d=>{if(d?.[0]==='ping'&&c.open)c.send(['pong',d[1]])})
-  }
-
   const room=$('room'),statusLine=$('statusLine'),choice=$('fighterChoice'),stageChoice=$('arenaChoice');
   CHARACTERS.forEach((c,i)=>choice.add(new Option(c.name,i)));
   MAPS.forEach((m,i)=>stageChoice.add(new Option(m.name,i)));
@@ -3984,10 +3998,6 @@ function loop(now){
   $('directPlay').checked=false;
   net.send=data=>{
     if(link?.open){if(path)path.send(data);else link.send(data)}
-    if(net.host&&[0,1,'pause','resume','start','restart','finish'].includes(data[0])){
-      if(data[0]===1)frameLog.push(data[1]);else if(data[0]===0)for(let i=0;i<data[1];i++)frameLog.push(lastMask);
-      for(const c of watchers)if(c.open)c.send(data)
-    }
   };
   let editing=false,picks=[],ready=[],spin;
   const swap=$('swap');
@@ -4038,11 +4048,11 @@ function loop(now){
     path?.stop();path=null;net.direct=false;
     $('directPlay').checked=false;
     const old=peer;peer=null;link=null;
-    editing=false;$('draft').hidden=true;net.done=false;clearListing();quick=false;net.watching=false;sessionCode='';frameLog=[];watchers.clear();document.body.classList.remove('watching');
+    editing=false;$('draft').hidden=true;net.done=false;clearListing();quick=false;sessionCode='';net.rb=null;
     clearTimeout(timeout);clearInterval(watchdog);
     old?.destroy();
     if(net.active){
-      net.active=false;net.pending=[];net.ids=null;Object.assign(settings,saved);
+      net.active=false;net.ids=null;Object.assign(settings,saved);
       $('session').hidden=true;$('devBtn').hidden=$('restart').hidden=false;
       $('toSelect').textContent='FIGHTER SELECT';openSelect()
     }
@@ -4052,16 +4062,16 @@ function loop(now){
   room.oncancel=e=>{e.preventDefault();leave()};
   $('cancelRoom').onclick=()=>leave();
   $('quick').onclick=()=>{Sfx.unlock();find()};
-  $('watch').onclick=()=>connect(false,true);
+
   $('host').onclick=()=>connect(true);
   $('join').onclick=()=>connect(false);
   $('code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect(false)}};
-  function connect(host,watch=false){
+  function connect(host){
     const code=host?Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('code').value.trim().toUpperCase();
     if(!/^[A-Z2-9]{8}$/.test(code))return lobby('Enter the eight characters shown by your host.');
-    Sfx.unlock();net.host=host;sessionCode=code;net.watching=watch;net.ping=0;net.latency=0;net.direct=false;
+    Sfx.unlock();net.host=host;sessionCode=code;net.epoch=0;net.ping=0;net.latency=0;net.direct=false;
     $('setup').hidden=true;statusLine.textContent=window.efirRelay?'Contacting match server…':'Contacting PeerJS…';
-    const id='efir-fight-club-v8-'+code;
+    const id='efir-fight-club-v9-'+code;
     const p=peer=makePeer(host?id:'pf-guest-'+crypto.getRandomValues(new Uint32Array(3)).join('-'));
     function fail(msg){if(p===peer)leave(msg)}
     const expire=()=>{clearTimeout(timeout);timeout=setTimeout(()=>fail(link?'Player connection timed out. Try another network.':'Room server did not respond. Try again.'),window.efirRelay?50000:16000)};
@@ -4070,13 +4080,13 @@ function loop(now){
     p.on('error',e=>{if(!net.active||window.efirRelay)fail(e.type==='peer-unavailable'?'Room unavailable. Check the code and both game versions.':'Room server error ('+e.type+'). Retry or switch networks.')});
     p.on('open',()=>{
       if(p!==peer)return;
-      if(!host)return bind(p.connect(id,{reliable:true,serialization:'json',metadata:{watch}}));
+      if(!host)return bind(p.connect(id,{reliable:true,serialization:'json',metadata:{}}));
       clearTimeout(timeout);$('pin').textContent=code;
       statusLine.textContent=quick?'Waiting for a quick match…':'Share this code with your friend. Waiting for 2P…'
     });
-    p.on('connection',c=>{if(!host||p!==peer)c.close();else if(c.metadata?.watch)stream(c);else if(link)c.close();else bind(c)});
+    p.on('connection',c=>{if(!host||p!==peer)c.close();else if(link)c.close();else bind(c)});
     function bind(c){
-      if(!quick&&!watch&&!$('directOption').hidden&&$('directPlay').checked){
+      if(!quick&&!$('directOption').hidden&&$('directPlay').checked){
         path=new DuelPath(c,host,receive)
       }
       link=c;expire();statusLine.textContent='Opening player connection…';
@@ -4091,8 +4101,8 @@ function loop(now){
           if(Date.now()-lastSeen>12000)return fail('Connection lost. Please reconnect.');
           net.send(['ping',Date.now()])
         },1000);
-        if(!host&&!watch)net.send(['ready',+choice.value]);
-        if(watch){clearTimeout(timeout);statusLine.textContent='Waiting for the fighters…'}
+        if(!host)net.send(['ready',+choice.value]);
+
       });
       c.on('data',packet=>{
         if(p!==peer)return;
@@ -4102,7 +4112,7 @@ function loop(now){
         if(p!==peer||!Array.isArray(packet))return;
         lastSeen=Date.now();
         const [kind,a,b,m]=packet;
-        if(kind==='scores'&&!watch){mergeScores(a);return}
+        if(kind==='scores'){mergeScores(a);return}
         if(kind==='ping'){net.send(['pong',a]);return}
         if(kind==='pong'&&Number.isSafeInteger(a)){
           const rtt=Date.now()-a;
@@ -4114,16 +4124,10 @@ function loop(now){
           if(net.active)showSession();
           return
         }
-        if(watch&&kind==='history'&&net.active&&Array.isArray(a)){
-          if(!$('vs').hidden)fight();
-          const audio=settings.sound;settings.sound=false;
-          try{for(const v of a.slice(0,300))if(!paused){lastMask=v;simulate(v>>9,v&511)}}finally{settings.sound=audio}
-          return
-        }
-        if(kind==='draft'&&!host&&!watch){net.ids=m;net.localId=m[1];draft(a,b);return}
+        if(kind==='draft'&&!host){net.ids=m;net.localId=m[1];draft(a,b);return}
         if(kind==='pick'&&host&&editing&&Number.isInteger(a)&&CHARACTERS[a]){picks[1]=a;ready[1]=!!b;sync();return}
         if(kind==='switch'&&host&&net.done&&!editing){draft(...pick);sync();return}
-        if(kind==='finish'&&!host&&net.active){finishGame(net.ids.indexOf(a),b);return}
+        if(kind==='finish'&&!host&&net.active&&b==='FORFEIT'){finishGame(net.ids.indexOf(a),b);return}
         if(kind==='giveup'&&host&&paused&&net.active&&!editing){finishGame(0,'FORFEIT');return}
         if(kind==='start'&&!host&&[a,b,m].every(Number.isInteger)&&CHARACTERS[a]&&CHARACTERS[b]&&MAPS[m]){begin(a,b,m);return}
         if(kind==='state'&&!host&&editing){picks=a;ready=b;paintDraft();return}
@@ -4133,43 +4137,49 @@ function loop(now){
           }else if(!host&&kind==='start'&&[a,b,m].every(Number.isInteger)&&CHARACTERS[a]&&CHARACTERS[b]&&MAPS[m])begin(a,b,m);
           return
         }
-        if(host&&!paused&&kind==='input'&&Number.isInteger(a)&&a>=0&&a<512&&Number.isSafeInteger(b)&&b>net.ack){net.remote=a&31|((a|net.remote)&480);net.ack=b}
-        if(!host&&(kind===0||kind===1)&&Number.isInteger(a)&&a>=0&&a<(kind?262144:4)){
-          if(!$('vs').hidden)fight();
-          net.frameAt=performance.now();
-          if(kind){
-            lastMask=a;
-            while(net.pending.length&&net.pending[0].seq<=b)net.pending.shift()
+        if(kind==='input'&&net.rb&&a===net.epoch&&!net.done){
+          const [,epoch,n,mask,lead,frame,hash]=packet
+          net.rb.receive(n,mask,lead)
+          if(Number.isSafeInteger(frame)&&frame>=net.rb.frame-300&&frame<=net.rb.frame+48&&Number.isInteger(hash)){
+            net.remoteChecks.set(frame,hash)
           }
-          for(let j=0;j<(kind?1:a)&&!paused&&lastMask>=0;j++)simulate(lastMask>>9,lastMask&511)
+          return
         }
+        if(host&&kind==='paused'&&paused&&a===net.epoch&&net.rb){
+          net.rb.drain(b);net.send(['drained',a,net.rb.sent]);return
+        }
+        if(!host&&kind==='drained'&&paused&&a===net.epoch&&net.rb){net.rb.drain(b);return}
         if(!editing&&host&&kind==='requestPause'&&$('vs').hidden)togglePause();
-        if(!host&&kind==='pause'&&match.phase!=='over'&&$('vs').hidden)openMenu('PAUSED');
+        if(!host&&kind==='pause'&&a===net.epoch&&match.phase!=='over'&&net.rb){
+          if(!$('vs').hidden)fight()
+          openMenu('PAUSED')
+          net.rb.drain(Math.max(net.rb.sent,b))
+          net.send(['paused',a,net.rb.sent])
+        }
         if(!host&&kind==='resume'&&match.phase!=='over'&&$('vs').hidden)closeMenu();
         if(!host&&kind==='restart')rematch()
       }
     }
   }
   function begin(a,b,m){net.done=false;
-    clearTimeout(timeout);clearListing();lineup=[a,b,m];flushPrediction();frameLog=[];room.close();
+    clearTimeout(timeout);clearListing();resetTimeline();room.close();
     editing=false;$('draft').hidden=true;$('pause').hidden=true;if(!net.active)saved={...settings};
     Object.assign(settings,{speed:1,size:1,gravity:2000,infinite:false,training:false,force:false,boxes:false});
-    Object.assign(net,{active:true,clock:0,local:0,remote:0,seed:1});
+    net.active=true;net.desync=()=>leave('Match stopped because the games fell out of sync. Refresh both devices.');
     pick[0]=a;pick[1]=b;mapPick=m;
     $('session').hidden=false;$('session').textContent=net.host?'ONLINE • 1P':'ONLINE • 2P';
-    if(!net.watching)net.send(['scores',board]);showSession();document.body.classList.toggle('watching',net.watching);$('devBtn').hidden=true;$('restart').hidden=!net.host;$('toSelect').textContent='LEAVE ROOM';
+    net.send(['scores',board]);showSession();$('devBtn').hidden=true;$('restart').hidden=!net.host;$('toSelect').textContent='LEAVE ROOM';
     versus()
   }
   function rematch(){
-    Object.assign(net,{clock:0,local:0,remote:0,seed:1});
-    frameLog=[];flushPrediction();closeMenu();startMatch()
+    resetTimeline();closeMenu();startMatch()
   }
   function togglePause(){
-    if(net.watching){leave();return}
+
     if(match.phase==='over')return;
     if(net.active&&!net.host){net.send(['requestPause']);return}
     const opening=$('pause').hidden;
-    net.send([opening?'pause':'resume']);
+    if(net.active)net.send(opening?['pause',net.epoch,net.rb.sent]:['resume']);
     if(opening)openMenu('PAUSED');else closeMenu()
   }
 
@@ -4245,7 +4255,7 @@ function loop(now){
     clearInterval(net.count);let count=3;
     const announce=()=>{$('vsStage').textContent=MAPS[mapPick].name+'   /   '+count--;if(!reducedMotion.matches)$('vsStage').animate([{scale:1.18},{scale:1}],{duration:220});Sfx.play('move');if(count<=0)clearInterval(net.count)};
     announce();net.count=setInterval(announce,575);$('vs').hidden=false;Sfx.play('fight');
-    if(!net.active||net.host)vsTimer=setTimeout(fight,1800);
+    vsTimer=setTimeout(fight,1800-(net.active&&!net.host?Math.min(250,net.latency/2):0));
   }
   function fight(){
     clearInterval(net.count);clearTimeout(vsTimer);
@@ -4257,27 +4267,25 @@ function loop(now){
   window.finishGame=(id,reason='')=>{
     if(net.done)return;
     net.done=true;match.phase='over';match.winner=[player,foe][id]||null;
-    if(net.active&&net.host)net.send(['finish',net.ids[id]||'',reason]);
+    if(net.active&&net.host&&reason==='FORFEIT')net.send(['finish',net.ids[id]||'',reason]);
     const win=net.active?net.ids[id]===net.localId:id===0;
-    const f=net.active? (net.watching?match.winner:net.localId===net.ids[0]?player:foe):player;
-    if(!net.watching&&match.winner)voice(win?'You win!':'You lose!');
-    if(f)figure('resultPose',f.char,win||net.watching?15:14,false);
+    const f=net.active? (net.localId===net.ids[0]?player:foe):player;
+    if(match.winner)voice(win?'You win!':'You lose!');
+    if(f)figure('resultPose',f.char,win?15:14,false);
     $('pause').className='screen menu '+(win?'won':'lost');
     openMenu((match.winner?(win?'VICTORY':'DEFEAT'):'DRAW')+(reason?' • '+reason:''),true)
   };
   window.openMenu=(title,finished)=>{
     $('resultPose').hidden=!finished;
     if(!finished)$('pause').className='screen menu';
-    $('change').hidden=!(finished&&net.active&&!net.watching);
-    $('forfeit').hidden=!!finished||!net.active||net.watching;
+    $('change').hidden=!(finished&&net.active);
+    $('forfeit').hidden=!!finished||!net.active;
     if(net.active){
       if(finished)result();
-      net.pending=[];net.local=net.remote=0;
+      net.local=0;
       
     }
-    if(net.active&&net.watching&&finished)title=match.winner?match.winner.char.name+' WINS':'DRAW';
-    if(net.active&&!net.host&&!finished)$('resume').hidden=net.watching;
-    paused=true;keys.clear();if(finished)banner('');$('menuTitle').textContent=title;$('resume').hidden=!!finished||!!net.watching;
+    paused=true;keys.clear();if(finished)banner('');$('menuTitle').textContent=title;$('resume').hidden=!!finished;
     $('restart').textContent=finished?'REMATCH':'RESTART MATCH';showDev(false);$('pause').hidden=false;
     (finished?$('restart'):$('resume')).focus();
   };
