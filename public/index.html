@@ -3202,13 +3202,21 @@ function simulate(a,b){
 function flushPrediction(){
  Object.assign(net,{pending:[],seq:0,ack:0,inputs:[0,0],predicted:0})
 }
+function predictionWindow(now,queue,ping,held){
+ const age=queue.length?now-queue[0].at:0;
+ const horizon=Math.max(age,held&31?(ping||0):0);
+ const lead=Math.min(10,1+Math.floor(horizon*60/1000));
+ return {lead,start:now-(lead-1)*16.667}
+}
 function predictiveRender(dt){
- if(!net.active||net.host||net.watching||match.phase!=='fight'||film||Ults.active.length||match.time<.3||!net.pending.length||player.buffer==='special'||foe.buffer==='special')return render(dt);
+ if(!net.active||net.host||net.watching||match.phase!=='fight'||film||Ults.active.length||match.time<.3||(!net.pending.length&&!(net.inputs[1]&31))||player.buffer==='special'||foe.buffer==='special')return render(dt);
  const fork=f=>({...f,cool:{...f.cool},scars:[...(f.scars||[])]});
  const p=fork(player),q=fork(foe),stop=Combat.hitstop,inputs=net.inputs,fx={...FX},
   history=callouts,time=match.time,oldTexts=Ults.texts,seed=net.seed;
  const now=performance.now(),queue=net.pending;
- const lead=Math.min(8,1+Math.floor((now-queue[0].at)/16.667));
+ // Keep predicting held movement after the host acknowledges the keydown.
+ // Bound replay cost and include recent presses even on a slow connection.
+ const {lead,start}=predictionWindow(now,queue,net.ping,inputs[1]);
  net.predicting=true;
  try{
   callouts=history.map(a=>({...a}));
@@ -3218,7 +3226,7 @@ function predictiveRender(dt){
   let n=inputs[1]&31,j=0;
   for(let i=0;i<lead;i++){
    n&=31;
-   while(j<queue.length&&queue[j].at<=queue[0].at+i*16.667){
+   while(j<queue.length&&(i===lead-1||queue[j].at<=start+i*16.667)){
      const mask=queue[j++].mask;n=(mask&31)|((n|mask)&224)
    }
    simulate(inputs[0]&31,n);
@@ -3232,13 +3240,13 @@ function predictiveRender(dt){
 }
 
 
-let repeatTicks=0,lastMask=-1,ackSent=-1;
-function flushTicks(){if(repeatTicks)net.send([0,repeatTicks]);repeatTicks=0}
+let lastMask=-1,ackSent=-1;
+
 function commit(a,b){
  const v=a*512+b;
  if(v!==lastMask||net.ack!==ackSent||v&(480*513)){
- flushTicks();net.send([1,v,net.ack]);lastMask=v;ackSent=net.ack
- }else if(++repeatTicks>=3)flushTicks()
+ net.send([1,v,net.ack]);lastMask=v;ackSent=net.ack
+ }else net.send([0,1])
 }
 flushPrediction();
 function advance(dt){
@@ -3274,7 +3282,7 @@ function startRound(){net.pending=[];
   if(match.round>1){player.meter=meters[0];foe.meter=meters[1]}
   match.phase='intro';match.t=0;match.said=0;keys.clear();net.local=net.remote=0;
 }
-function startMatch(){net.done=false;net.rx=NaN;lastMask=-1;repeatTicks=0;ackSent=-1;match.round=1;match.wins=[0,0];startRound()}
+function startMatch(){net.done=false;net.rx=NaN;lastMask=-1;ackSent=-1;match.round=1;match.wins=[0,0];startRound()}
 
 function endRound(timeUp){
   const pc=f=>f.hp/f.char.health;
@@ -3909,7 +3917,7 @@ function loop(now){
   function stream(c){
     if(watchers.size>=4){c.close();return}
     c.on('open',()=>{
-      flushTicks();watchers.add(c);showSession();
+      watchers.add(c);showSession();
       if(net.active){
         c.send(['start',...lineup]);
         for(let i=0;i<frameLog.length;i+=300)c.send(['history',frameLog.slice(i,i+300)]);
@@ -3926,7 +3934,6 @@ function loop(now){
   MAPS.forEach((m,i)=>stageChoice.add(new Option(m.name,i)));
   let peer,link,timeout,watchdog,saved,lastSeen;
   net.send=data=>{
-    if(net.host&&typeof data[0]==='string'&&['pause','restart','finish','draft'].includes(data[0]))flushTicks();
     if(link?.open)link.send(data);
     if(net.host&&[0,1,'pause','resume','start','restart','finish'].includes(data[0])){
       if(data[0]===1)frameLog.push(data[1]);else if(data[0]===0)for(let i=0;i<data[1];i++)frameLog.push(lastMask);
