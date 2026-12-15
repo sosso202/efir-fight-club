@@ -1,13 +1,8 @@
-EFIR FIGHT CLUB | Windows host
-Use Node.js 24 LTS. Extract into a dedicated folder. In PowerShell there run
-npm.cmd ci
-npm.cmd start
-Open http://localhost:8771 and use the same server through HTTPS for remote players.
-Point your tunnel at localhost:8771, keeping the public Host header. Serve everything
-from this Node process. Static hosting alone cannot run accounts or multiplayer.
-Use a new folder and stop the previous server on this port before starting.
-Keep club.sqlite private, outside public. Back it up with the server stopped and
-preserve it during updates. Losing it loses all accounts, codes and progress.
+EFIR FIGHT CLUB | Render + Supabase
+Run schema.sql in Supabase SQL Editor once. Use the database owner connection.
+Set DATABASE_URL in Render to the Session pooler URI (URL encode password).
+Keep credentials out of Git. Build with npm ci and start with npm start.
+Use Node.js 24. No existing SQLite data is imported.
 Use unique passwords. No email recovery is included. Sessions last 30 days.
 Before a broad launch configure rate limiting at your tunnel or reverse proxy.
 The built-in login limiter permits 30 attempts per minute per connecting IP,

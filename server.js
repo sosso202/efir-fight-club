@@ -6,13 +6,17 @@ app.use(express.static(__dirname+'/public'))
 const server=app.listen(process.env.PORT||8771)
 const ws=new WebSocketServer({server,path:'/duel',maxPayload:32768})
 const users=new Map()
-ws.on('connection',(s,req)=>{
+ws.on('connection',async(s,req)=>{
  if(!req.headers.origin||!(req.headers.origin===process.env.GAME_ORIGIN||req.headers.origin==='https://efirfightclub.netlify.app'||['https://','http://'].some(p=>req.headers.origin===p+req.headers.host)))return s.close()
- s.owned=ownership(req);if(!s.owned.length)return s.close()
+ s.on('error',()=>s.terminate())
+ s.pause()
+ s.live=true
+ try{s.owned=await ownership(req)}catch{return s.terminate()}
+ if(s.readyState!==1||!s.owned.length)return s.close()
+ s.resume()
  s.links=new Map()
  s.push=(...args)=>{if(s.readyState===1){if(s.bufferedAmount>1048576)return s.terminate();s.send(JSON.stringify(args))}}
  s.live=true;s.on('pong',()=>s.live=true)
- s.on('error',()=>s.terminate())
  function drop(k){
   const other=s.links.get(k)
   if(other){s.links.delete(k);other.links.delete(k);other.push('end',k)}
