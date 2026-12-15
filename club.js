@@ -1,8 +1,15 @@
 const crypto=require('node:crypto')
 const {Pool}=require('pg')
 if(!process.env.DATABASE_URL) throw Error('Set DATABASE_URL to the Supabase session pooler URI')
-const db=new Pool({connectionString:process.env.DATABASE_URL,max:5,connectionTimeoutMillis:10000,
- ssl:process.env.DATABASE_URL.includes('supabase.com')?{rejectUnauthorized:true}:undefined})
+const uri=new URL(process.env.DATABASE_URL)
+const config={max:5,connectionTimeoutMillis:10000}
+if(/\.supabase\.(com|co)$/.test(uri.hostname)){
+ // pg can replace the entire TLS configuration with URI options.
+ for(const key of ['ssl','sslmode','sslrootcert','sslcert','sslkey','sslnegotiation'])uri.searchParams.delete(key)
+ const root=require('node:fs').readFileSync(__dirname+'/supabase-ca.crt','utf8')
+ config.ssl={rejectUnauthorized:true,ca:[...require('node:tls').rootCertificates,root]}
+}
+const db=new Pool({...config,connectionString:uri.href})
 db.on('error',()=>console.error('Database connection lost'))
 const token=()=>crypto.randomBytes(16).toString('hex'),hash=x=>crypto.createHash('sha256').update(x).digest('hex')
 const names='Iyes Mohammed Ahmed Yacine Adam Michael Medjo Moayad Abdallah Rayen Amine Carlo RayenB Sems Hassan Lassaad Fahd'.split(' '),cost=[null,3,3,3,4,4,5,4,4,6,7,6,7,null,8,null,null]
