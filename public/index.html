@@ -1069,7 +1069,7 @@ const FX={
   parts:[],decals:[],nums:[],shake:0,screen:null,max:650,
   clear(){this.bursts=[];this.parts=[];this.decals=[];this.nums=[];this.shake=0;this.screen=null},
   add(p){
-    if(opts.quality==='eco'&&(p.k==='glow'||p.k==='puff'||this.parts.length>=65))return;
+    if(opts.quality==='eco'&&(!Ults.active.length||this.parts.length>=32))return;
     if(this.parts.length>=(opts.quality==='auto'?300:this.max))this.parts.shift();
     this.parts.push(Object.assign({x:0,y:0,vx:0,vy:0,g:0,drag:0,rot:rand(0,TAU),vr:0,grow:0,size:6,life:.5,alpha:1,age:0},p));
   },
@@ -1081,10 +1081,10 @@ const FX={
     this.add({k:'spark',x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,g:700,drag:2,rgb,size:rand(1.5,3.5),life:rand(.15,.45),...o})}},
   drops(x,y,n,col,o={}){for(let i=0;i<n;i++)this.add({k:'drop',x,y,col,vx:rand(-260,260),vy:rand(-380,60),g:1300,size:rand(2,6),life:rand(.5,1.1),...o})},
   chunks(x,y,n,cols,o={}){for(let i=0;i<n;i++)this.add({k:'chunk',x,y,col:cols[i%cols.length],vx:rand(-520,520),vy:rand(-750,-80),g:1700,vr:rand(-12,12),size:rand(3,10),life:rand(.8,1.6),...o})},
-  decal(type,x,o={}){this.decals.push({type,x,y:rand(-4,10),r:30,seed:rand(0,9),life:4,...o});if(this.decals.length>60)this.decals.shift()},
+  decal(type,x,o={}){if(opts.quality==='eco')return;this.decals.push({type,x,y:rand(-4,10),r:30,seed:rand(0,9),life:4,...o});if(this.decals.length>60)this.decals.shift()},
   flash(rgb,a,speed=4){this.screen={rgb,a,speed}},
 
-  impact(x,y,blocked,shake){
+  impact(x,y,blocked,shake){if(opts.quality==='eco')return;
     this.shake=Math.max(this.shake,shake);
     this.bursts.push({x,y,blocked,angle:Math.random(),scale:Math.min(1.45,.53+shake*.065),age:0});
     const big=Math.min(2,.55+shake/11),rgb=blocked?'110,200,255':'255,190,60';
@@ -1096,8 +1096,8 @@ const FX={
     this.sparks(x,y,4,'255,255,255',650*big);
     if(!blocked){this.drops(x,y,4+shake/2,'#dff2ff',{size:rand(1.5,3)});if(shake>6)for(let i=0;i<4;i++)this.puff(x,y,'225,215,200',{vx:rand(-200,200),vy:rand(-120,80),size:14,grow:80,life:.35,alpha:.5})}
   },
-  dust(x,y){for(let i=0;i<9;i++)this.puff(x+rand(-30,30),y-6,'200,182,155',{vx:rand(-220,220),vy:rand(-60,0),size:14,grow:55,life:rand(.35,.7),alpha:.7})},
-  number(x,y,n,blocked){this.nums.push({x:x+rand(-20,20),y,n,blocked,life:.9,age:0})},
+  dust(x,y){if(opts.quality==='eco')return;for(let i=0;i<9;i++)this.puff(x+rand(-30,30),y-6,'200,182,155',{vx:rand(-220,220),vy:rand(-60,0),size:14,grow:55,life:rand(.35,.7),alpha:.7})},
+  number(x,y,n,blocked){if(opts.quality==='eco')return;this.nums.push({x:x+rand(-20,20),y,n,blocked,life:.9,age:0})},
 
   update(dt){
     if(this.bursts.length)this.bursts=this.bursts.filter(b=>(b.age+=dt)<.24);
@@ -1412,7 +1412,7 @@ function thrower({count,gap,flight,arc,dmg,pose,art,size,spin,sound,lastLaunch,o
 const marked=document.createElement('canvas'),mg=marked.getContext('2d');
 let blood=true;
 function wound(f,x,y,d){
-  if(!blood||net.predicting)return;
+  if(opts.quality==='eco'||!blood||net.predicting)return;
   const s=settings.size;
   FX.drops(x,y,Math.min(20,5+d),'#bf0d25',{splat:.8,size:rand(2,4),life:1.7});
   FX.decal('splat',f.x+rand(-22,22),{col:'#850f22',r:Math.min(28,10+d),life:45});
@@ -2427,19 +2427,19 @@ const Finals=(()=>{
     const finish=ease(t,def.length-.75,def.length+.1);
     const x=reduce?0:mix(cx,0,finish),y=reduce?-140:mix(cy,-135,finish);
     const scale=min(w/(reduce?630:mix(span,610,finish)),h/(reduce?505:mix(tall,394,finish)));
-    const kick=reduce?0:shake;
+    const kick=reduce||opts.quality==='eco'?0:shake;
     const pan=w/2+sin(t*120)*kick*scale,base=h/2-y*scale+cos(t*107)*kick*scale;
     g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';
     // Crop a little deeper on close shots to match the virtual camera.
     const img=MAP_IMAGES[map],iw=img.naturalWidth||img.width,ih=img.naturalHeight||img.height;
     const z=max(w/iw,h/ih)*1.16*(1+.24*clip(1-span/620)),bw=iw*z,bh=ih*z;
     const dx=-(bw-w)*clip(.5+dir*x/830),dy=max(h-bh,min(0,base*.5+h*.4-bh*.82));
-    g.drawImage(img,dx,dy,bw,bh);
+    if(opts.quality==='eco'){g.fillStyle='#182033';g.fillRect(0,0,w,h)}else g.drawImage(img,dx,dy,bw,bh);
     g.fillStyle=def.tint;g.fillRect(0,0,w,h);
     g.save();g.translate(pan-dir*x*scale,base);g.scale(scale*dir,scale);
     g.lineJoin=g.lineCap='round';
     const scene=film.w.char.ult;
-    if(scene==='dunk'){
+    if(scene==='dunk'&&opts.quality!=='eco'){
       g.save();g.globalAlpha=ease(t,0,.58);g.scale(1,.34);
       for(let i=-25;i<=25;i++){
         g.fillStyle=['#985329','#a96c34','#ab5a26','#bd7434'][(i+25)%4];
@@ -3099,7 +3099,7 @@ const specialties={
  barrage:{light:1.25}, gravity:{lift:728}, planes:{heavy:1.24}, dunk:{powerair:1.4}, storm:{high:1.25}, uranium:{parry:.14,powerlow:1.1}
 };
 function style(f,name,def){return specialties[f.char.ult]?.[name]??def}
-function callout(f,msg){callouts.push({x:f.x,y:f.y-183,life:.62,msg})}
+function callout(f,msg){if(opts.quality==='eco')return;callouts.push({x:f.x,y:f.y-183,life:.62,msg})}
 function drawCalls(c){
  c.save();c.font='italic 26px Anton,Impact';c.textAlign='center';c.lineWidth=5;
  for(const a of callouts){c.globalAlpha=Math.min(1,a.life*6);c.strokeStyle='#131426';c.fillStyle='#fff473';const y=a.y-50*(.62-a.life);c.strokeText(a.msg,a.x,y);c.fillText(a.msg,a.x,y)}
@@ -3358,7 +3358,7 @@ function step(dt){
 }
 
 function resize(){
-  const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,opts.quality==='eco'?1:opts.quality==='high'?2.5:1.75);
+  const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,opts.quality==='eco'?Math.min(1,960/Math.max(1,r.width),540/Math.max(1,r.height)):opts.quality==='high'?2.5:1.75);
   const w=Math.max(1,Math.round(r.width*d)),h=Math.max(1,Math.round(r.height*d));
   if(canvas.width===w&&canvas.height===h)return;
   canvas.width=w;canvas.height=h;cam.z=0;
@@ -3385,7 +3385,7 @@ function render(dt){
  try{paintMatch(dt)}finally{f.x=x}
 }
 function paintMatch(dt){
-  const cw=canvas.width,ch=canvas.height,s=settings.size;
+  const cw=canvas.width,ch=canvas.height,s=settings.size,low=opts.quality==='eco';
   if(film){Finals.draw(cw,ch);return}
   // camera: wide enough for both fighters, tall enough for the higher one
   const need=Math.abs(player.x-foe.x)+340*s,midX=(player.x+foe.x)/2;
@@ -3399,19 +3399,31 @@ function paintMatch(dt){
   const vw=cw/cam.z,ground=ch*.86;
   let cx=cam.x;
   cx=vw>=WORLD.w+100?WORLD.w/2:Math.max(vw/2-50,Math.min(WORLD.w+50-vw/2,cx));
-  g.setTransform(1,0,0,1,0,0);g.fillStyle='#232a52';g.fillRect(0,0,cw,ch);
+  g.setTransform(1,0,0,1,0,0);g.fillStyle=low?'#182033':'#232a52';g.fillRect(0,0,cw,ch);
   const sh=reducedMotion.matches||opts.quality==='eco'||paused?0:Math.min(15,FX.shake)*cam.z;
   const punch=opts.quality==='eco'?1:net.tag&&!$('specialTag').hidden&&!reducedMotion.matches?1.035:reducedMotion.matches||document.body.classList.contains('touch')?1:1+Math.min(.055,FX.shake*.004);
   g.setTransform(punch,0,0,punch,cw*(1-punch)/2,ch*(1-punch)/2);
   const sx=(Math.random()-.5)*sh*2,sy=(Math.random()-.5)*sh*2,photo=MAP_IMAGES[map];
-  if(photo)drawPhotoMap(photo,cw,ch,ground,Math.max(-1,Math.min(1,(cx-WORLD.w/2)/(WORLD.w/2))),sx,sy);
+  if(!low&&photo)drawPhotoMap(photo,cw,ch,ground,Math.max(-1,Math.min(1,(cx-WORLD.w/2)/(WORLD.w/2))),sx,sy);
   g.transform(cam.z,0,0,cam.z,cw/2-cx*cam.z+sx,ground+sy);
-  damageDraw(g);
+  if(!low)damageDraw(g);
   if(settings.crowd&&opts.quality!=='eco')Crowd.draw(g,paused?0:dt);
-  FX.drawFloor(g);
+  if(!low)FX.drawFloor(g);
   Ults.under(g);
   const order=player.state==='attack'?[foe,player]:[player,foe];
   for(const f of order){
+    if(low){
+      g.save();
+      g.globalAlpha=f.invuln>0?.6:1;
+      const forced=settings.force&&f===player;
+      if(forced||!Ults.ownerDraw(f,g)){
+        const pose=forced?settings.pose:f.sprite();
+        f.sheet.draw(g,pose,f.x,f.y,f.face,s);
+        if(Ults.active.length&&f.tintT>0)f.sheet.draw(g,pose,f.x,f.y,f.face,s,f.tint);
+      }
+      g.restore();
+      continue;
+    }
     const air=Math.max(.4,1+f.y/500);
     // soft contact shadow with a thin team-colour ring
     Paint.shadow(g,f.x,90*s*air,.7*air);
@@ -3445,6 +3457,7 @@ function paintMatch(dt){
     }
   }
   minisDraw();Ults.draw(g);
+  if(low){if(Ults.active.length)FX.draw(g);return}
   FX.draw(g);FX.drawBursts(g);
   if(opts.quality!=='eco')FX.drawScreen(g,cw,ch);drawCalls(g);
 
@@ -3495,7 +3508,8 @@ function lobbyLoop(now){
    }
  }else nextBeat=0;
  const low=opts.quality==='eco';
- if(now-lastRush<(low?55:30))return;
+ if(low){if(lastRush)rush.clearRect(0,0,1200,480);lastRush=0;return}
+ if(now-lastRush<30)return;
  lastRush=now;rush.clearRect(0,0,1200,480);
  if(reducedMotion.matches||!$('stagePreview').hidden)return;
  const t=now*.001;
