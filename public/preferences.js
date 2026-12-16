@@ -1,7 +1,21 @@
 'use strict'
 
+const defaultBindings=[
+  ['KeyA','KeyD','KeyW','KeyS','KeyI','KeyJ','KeyK','KeyL','KeyU','Digit1','Digit2','Digit3'],
+  ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftRight','Numpad1','Numpad2','Numpad3','Numpad0','Numpad4','Numpad5','Numpad6'],
+  [14,15,12,13,4,2,3,0,5,10,11,1],
+  [14,15,12,13,4,2,3,0,5,10,11,1]
+]
+function validKey(code){
+  return typeof code==='string'&&code!=='KeyR'&&/^(Key[A-Z]|Digit[0-9]|Numpad([0-9]|Enter|Add|Subtract|Multiply|Divide|Decimal)|Arrow(Left|Right|Up|Down)|Shift(Left|Right)|Space|Comma|Period|Slash|Semicolon|Quote|Backslash|BracketLeft|BracketRight|Minus|Equal|Backquote)$/.test(code)
+}
+function validBindings(v){
+  return Array.isArray(v)&&v.length===4&&v.every((row,i)=>Array.isArray(row)&&row.length===12&&
+    new Set(row).size===12&&row.every(k=>i<2?validKey(k):Number.isInteger(k)&&k>=0&&k<=15&&k!==9))&&
+    new Set([...v[0],...v[1]]).size===24
+}
 const preferenceDefaults=Object.freeze({
-  quality:'auto',size:'100',opacity:'88',flip:false,music:true,voices:true,
+  bindings:defaultBindings,padForP1:false,quality:'auto',size:'100',opacity:'88',flip:false,music:true,voices:true,
   vibrate:true,blood:true,sound:true,crowd:true,
   ai:true,difficulty:'normal',dummy:'stand',training:false,infinite:false,boxes:false,speed:1,fighterSize:1,gravity:2000
 })
@@ -10,7 +24,8 @@ function validatePreferences(patch){
   if(!patch||typeof patch!=='object'||Array.isArray(patch)||!Object.keys(patch).length)return null
   for(const [k,v] of Object.entries(patch)){
     if(!Object.hasOwn(preferenceDefaults,k))return null
-    if(k==='quality'){
+    if(k==='bindings'){if(!validBindings(v))return null}
+    else if(k==='quality'){
       if(!['eco','auto','high'].includes(v))return null
     }else if(k==='size'||k==='opacity'){
       if(typeof v!=='string'||!/^\d{2,3}$/.test(v)||+v<(k==='size'?70:25)||+v>100)return null
