@@ -517,6 +517,10 @@ body.touch #roster{padding:2.4dvh 0}
 <div id="app">
   <main id="stage">
     <div id="specialTag" hidden></div><small id="perf"></small><canvas id="game"></canvas><div id="session" hidden></div>
+    <div id="mobileReactions" hidden>
+      <button id="smile" aria-label="Fighter emotes" aria-expanded="false" aria-controls="faces">😄</button>
+      <div id="faces" role="group" aria-label="Choose an expression" hidden></div>
+    </div>
     <header id="hud">
       <div class="side p1">
         <canvas class="face" id="face0" width="96" height="96"></canvas>
@@ -3526,7 +3530,7 @@ function hud(){
   $('timer').classList.toggle('hurry',!endless&&match.time<=10);
 }
 
-let readPad=()=>{};
+let readPad=()=>{},updatePicker=()=>{};
 let lastRush=-100,nextBeat=0,beatIndex=0;
 const rush=$('rush').getContext('2d');
 function lobbyLoop(now){
@@ -3567,7 +3571,7 @@ function lobbyLoop(now){
 }
 
 function loop(now){
-  readPad();
+  readPad();updatePicker();
   lobbyLoop(now);
   let dt=Math.min(.05,(now-last)/1000||0);last=now;
   const frame=dt;score(dt);
@@ -4227,18 +4231,63 @@ function loop(now){
     const now=performance.now();
     if(paused||film||match.phase!=='fight'||!Number.isInteger(i)||i<0||i>2||now-lastEmote[side]<1600)return false;
     lastEmote[side]=now;
-    const bubble=el('div','reaction side'+side),portrait=el('canvas');
+    const bubble=el('div','reaction side'+side);
+    paintExpression(bubble,side,i);$('stage').append(bubble);
+    if(touch&&side===mySide()){
+      closeFaces();$('smile').disabled=true;
+      setTimeout(()=>{$('smile').disabled=false},1600)
+    }
+    playReaction(bubble);return true
+  }
+  function paintExpression(bubble,side,i){
+    const portrait=el('canvas');
     portrait.width=portrait.height=96;
     portrait.getContext('2d').drawImage($('face'+side),0,0);
     bubble.innerHTML='<svg viewBox="0 0 96 96">'+expressions[i]+'</svg>';
-    bubble.prepend(portrait);bubble.setAttribute('aria-label',actions[9+i]);$('stage').append(bubble);
+    bubble.prepend(portrait);bubble.setAttribute('aria-label',actions[9+i])
+  }
+  function playReaction(bubble){
     if(!reducedMotion.matches)bubble.animate([{transform:'scale(.65)',opacity:0},{transform:'scale(1.12)',offset:.12},{transform:'scale(1)',opacity:1,offset:.8},{opacity:0}],1300);
-    setTimeout(()=>bubble.remove(),1300);return true
+    setTimeout(()=>bubble.remove(),1300)
   }
   emote=(side,i)=>{
     if(net.active)side=net.host?0:1;
     if(showEmote(side,i)&&net.active)net.send(['emote',i])
   };
+
+  const mySide=()=>net.active&&!net.host?1:0;
+  const picker=$('mobileReactions'),smile=$('smile'),faces=$('faces');
+  function closeFaces(){
+    faces.hidden=true;smile.setAttribute('aria-expanded','false')
+  }
+  if(touch){
+    smile.onclick=()=>{
+      if(!faces.hidden)return closeFaces();
+      faces.hidden=false;smile.setAttribute('aria-expanded','true')
+    };
+    document.addEventListener('pointerdown',e=>{if(!faces.hidden&&!picker.contains(e.target))closeFaces()},true);
+    const poll=()=> {
+      const hide=paused||film||match.phase!=='fight'||localPlay;
+      if(picker.hidden!==!!hide){
+        picker.hidden=!!hide;
+        if(hide)closeFaces()
+      }
+    };
+    updatePicker=poll
+  }
+  function prepareFaces(){
+    if(!touch)return;
+    closeFaces();
+    const side=mySide();
+    picker.classList.toggle('right',!!side);
+    faces.replaceChildren();
+    expressions.forEach((_,i)=>{
+      const choice=el('button');
+      paintExpression(choice,side,i);
+      choice.onclick=()=>{closeFaces();emote(side,i)};
+      faces.append(choice)
+    })
+  }
 
   // Standard browser mapping is positional, including Nintendo's reversed lettering.
   const padHistory=new Map();let padId='',held=new Set();
@@ -4363,7 +4412,7 @@ function loop(now){
     clearInterval(net.count);clearTimeout(vsTimer);
     [player,foe].forEach((f,i)=>{f.char=CHARACTERS[pick[i]];f.sheet=SHEETS[f.char.sheet];$('name'+i).textContent=f.char.name;face($('face'+i),f.sheet);
       $('pips'+i).replaceChildren(...Array.from({length:ROUNDS_TO_WIN},()=>el('s')))});
-    map=MAPS[mapPick].id;Crowd.build([player.char,foe.char]);
+    prepareFaces();map=MAPS[mapPick].id;Crowd.build([player.char,foe.char]);
     player.meter=foe.meter=0;startMatch();$('vs').hidden=true;paused=false;document.activeElement.blur();
   }
   window.finishGame=(id,reason='')=>{
@@ -4533,6 +4582,19 @@ function loop(now){
 #bindRows strong{color:var(--gold)}
 #bindRows button{padding:5px 1px;overflow-wrap:anywhere}
 #bindings label{display:block;margin:14px 0}
+#mobileReactions{position:absolute;z-index:4;top:calc(2cqh + clamp(38px,7cqw,72px) + 8px);left:max(10px,env(safe-area-inset-left));display:flex;gap:5px;flex-direction:column;align-items:start}
+#mobileReactions.right{left:auto;right:max(10px,env(safe-area-inset-right));align-items:end}
+#mobileReactions button{position:relative;width:46px;height:46px;padding:0;font-size:24px;background:#0b1125e8;border:2px solid #62cbff;touch-action:manipulation;box-shadow:0 3px #050712}
+#mobileReactions.right button{border-color:#ff647b}
+#mobileReactions button:active,#mobileReactions #smile[aria-expanded=true]{border-color:var(--gold);background:#394668}
+#smile:disabled{opacity:.38}
+#faces{display:flex;gap:4px}
+#faces canvas,#faces svg{position:absolute;inset:0;width:100%;height:100%}
+@media(max-height:540px){
+ body.touch #supers .super{width:28%}
+ #mobileReactions{top:calc(clamp(50px,17dvh,78px) + 1cqh);left:31%}
+ #mobileReactions.right{right:31%}
+}
 .reaction{position:absolute;top:19%;width:clamp(54px,9%,100px);aspect-ratio:1;pointer-events:none;z-index:5;filter:drop-shadow(0 2px 3px #000)}
 .reaction.side0{left:5%}.reaction.side1{right:5%}
 .reaction canvas,.reaction svg{width:100%;position:absolute;inset:0}
