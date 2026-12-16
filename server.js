@@ -13,6 +13,7 @@ ws.on('connection',async(s,req)=>{
  s.live=true
  try{s.owned=await ownership(req)}catch{return s.terminate()}
  if(s.readyState!==1||!s.owned.length)return s.close()
+ s.username=req.playerName
  s.resume()
  s.links=new Map()
  s.push=(...args)=>{if(s.readyState===1){if(s.bufferedAmount>1048576)return s.terminate();s.send(JSON.stringify(args))}}
@@ -37,13 +38,40 @@ ws.on('connection',async(s,req)=>{
    if(users.has(k)){s.push('error','unavailable-id');return s.close()}
    users.set(k,s);s.id=k;return s.push('open')
   }
+  if(cmd==='result'){
+   const game=k===s.game?.epoch?s.game:s.previousGame
+   if(!game||game.closed||k!==game.epoch||(v!==0&&v!==1)||game.votes.has(s))return
+   game.votes.set(s,v)
+   if(game.votes.size===2){
+    game.closed=true
+    if(game.players[0]!==game.players[1]&&[...game.votes.values()].every(i=>i===v)){
+     ownership.record(game.players[v],game.players[1-v]).then(()=>{
+      for(const client of game.votes.keys())client.push('ranked')
+     }).catch(e=>console.error('Result save failed',e.code))
+    }
+   }
+   return
+  }
   if(typeof k!=='string'||k.length>64)return s.close()
   if(cmd==='dial'){
    const t=users.get(v)
    if(!t||t===s||a[3]||s.links.size||t.links.size||
     !(s.id.startsWith('seek-')&&v.startsWith('efir-glass-')||s.id.startsWith('pf-guest-')&&v.startsWith('efir-fight-')))return s.push('error','peer-unavailable')
    t.player=k;t.links.set(k,s);s.links.set(k,t);t.push('incoming',k,s.id);s.push('connected',k)
-  }else if(cmd==='send'&&Array.isArray(v)){const t=s.links.get(k);if(!t)return;const host=s.id.startsWith('efir-fight-');if(['ready','pick'].includes(v[0])&&(host||!s.owned.includes(v[1])))return s.close();if(['draft','start'].includes(v[0])&&(!host||!s.owned.includes(v[1])||!s.links.get(s.player)?.owned.includes(v[2])))return s.close();t.push('data',k,v)}
+  }else if(cmd==='send'&&Array.isArray(v)){
+   const t=s.links.get(k)
+   if(!t)return
+   const host=s.id.startsWith('efir-fight-')
+   if(['ready','pick'].includes(v[0])&&(host||!s.owned.includes(v[1])))return s.close()
+   if(['draft','start'].includes(v[0])&&(!host||!s.owned.includes(v[1])||!t.owned.includes(v[2])))return s.close()
+   if(v[0]==='start'||v[0]==='restart'){
+    if(!host||v[0]==='restart'&&!s.game)return s.close()
+    // The slower peer can finish reporting just after a rematch starts.
+    s.previousGame=t.previousGame=s.game
+    s.game=t.game={epoch:(s.game?.epoch||0)+1,players:[s.username,t.username],votes:new Map()}
+   }
+   t.push('data',k,v)
+  }
   else if(cmd==='end')drop(k)
  })
 })

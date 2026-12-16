@@ -3,7 +3,7 @@
 const preferenceDefaults=Object.freeze({
   quality:'auto',size:'100',opacity:'88',flip:false,music:true,voices:true,
   vibrate:true,blood:true,sound:true,crowd:true,
-  ai:true,dummy:'stand',training:false,infinite:false,boxes:false,speed:1,fighterSize:1,gravity:2000
+  ai:true,difficulty:'normal',dummy:'stand',training:false,infinite:false,boxes:false,speed:1,fighterSize:1,gravity:2000
 })
 
 function validatePreferences(patch){
@@ -14,6 +14,8 @@ function validatePreferences(patch){
       if(!['eco','auto','high'].includes(v))return null
     }else if(k==='size'||k==='opacity'){
       if(typeof v!=='string'||!/^\d{2,3}$/.test(v)||+v<(k==='size'?70:25)||+v>100)return null
+    }else if(k==='difficulty'){
+      if(!['easy','normal','hard','expert'].includes(v))return null
     }else if(k==='dummy'){
       if(!['stand','block','attack'].includes(v))return null
     }else if(typeof preferenceDefaults[k]==='number'){

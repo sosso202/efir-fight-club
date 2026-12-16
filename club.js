@@ -84,6 +84,13 @@ module.exports=app=>{
  }
 
  if(!u&&op!=='reward')return res.json({})
+ if(op==='ranking'){
+  const rows=await db.query(`SELECT u, coalesce((data->>'wins')::int,0) AS wins,
+   coalesce((data->>'losses')::int,0) AS losses FROM efir.players
+   WHERE data ? 'wins' OR data ? 'losses'
+   ORDER BY wins DESC, losses ASC, u LIMIT 100`)
+  return res.json({rows:rows.rows})
+ }
  const result=await transaction(async query=>{
   let i
   if(op==='reward'){
@@ -128,9 +135,15 @@ module.exports=app=>{
   console.error('Club request failed',err.code)
   res.status(503).json({error:'Club unavailable. Try again later.'})
  })
- return async r=>{
+ const ownership=async r=>{
   const u=await user(r)
   if(!u)return []
+  r.playerName=u
   return (await db.query('SELECT data FROM efir.players WHERE u=$1',[u])).rows[0]?.data.owned||[]
  }
+ ownership.record=(winner,loser)=>db.query(`UPDATE efir.players SET data=data ||
+   CASE WHEN u=$1 THEN jsonb_build_object('wins',coalesce((data->>'wins')::int,0)+1)
+   ELSE jsonb_build_object('losses',coalesce((data->>'losses')::int,0)+1) END
+   WHERE u IN ($1,$2)`,[winner,loser])
+ return ownership
 }
